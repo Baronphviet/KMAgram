@@ -154,8 +154,8 @@ Các chức năng:
 - Fact-check bài đăng bằng Gemini kết hợp Google Search grounding, kèm nguồn và cảnh báo kết quả chỉ mang
   tính tham khảo.
 - Viết lại, sửa chính tả, rút gọn và đổi giọng bài viết ngay trong Composer.
-- Hỏi đáp RAG trên nội dung một bài đăng và phản hồi của thread đó.
-- Tóm tắt quan điểm đồng thuận, bất đồng và vấn đề còn bỏ ngỏ trong thread.
+- Hỏi đáp RAG trên nội dung một bài đăng và phản hồi của bài đăng đó.
+- Tóm tắt quan điểm đồng thuận, bất đồng và vấn đề còn bỏ ngỏ trong bài đăng.
 - Sinh ba gợi ý phản hồi theo các sắc thái khác nhau.
 - Trò chuyện để tạo và tinh chỉnh caption theo phong cách người dùng yêu cầu. Florence-2-large tạo mô tả
   tiếng Anh ban đầu từ ảnh bằng pipeline `image-text-to-text`, sau đó Gemini kết hợp mô tả này với yêu cầu
