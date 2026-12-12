@@ -1,6 +1,6 @@
-import { Check, Grid3X3, Link as LinkIcon, MessageCircle, MoreHorizontal, Repeat2, UserPlus, X } from 'lucide-react';
+import { Check, Grid3X3, Link as LinkIcon, MessageCircle, MoreHorizontal, Repeat2, Send, UserPlus, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../App';
 import { Avatar } from '../components/Avatar';
@@ -11,7 +11,7 @@ import { Dialog } from '../components/Dialog';
 import { UserListDialog } from '../components/UserListDialog';
 import { ReportDialog } from '../components/ReportDialog';
 import { ModerationActions } from '../components/ModerationActions';
-import type { Page, Post, ProfileReply, User } from '../types';
+import type { Conversation, Page, Post, ProfileReply, User } from '../types';
 
 type ProfileTab = 'threads' | 'replies' | 'reposts';
 
@@ -23,6 +23,7 @@ const emptyCopy: Record<ProfileTab, { title: string; text: string }> = {
 
 export function ProfilePage() {
   const { username } = useParams();
+  const navigate = useNavigate();
   const { user: me } = useAuth();
   const [profile, setProfile] = useState<User | null>(null);
   const [tab, setTab] = useState<ProfileTab>('threads');
@@ -39,6 +40,7 @@ export function ProfilePage() {
   const [message, setMessage] = useState('');
   const [actionError, setActionError] = useState('');
   const [followingBusy, setFollowingBusy] = useState(false);
+  const [chatBusy, setChatBusy] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -75,10 +77,43 @@ export function ProfilePage() {
     if (!profile || followingBusy) return;
     setFollowingBusy(true); setActionError('');
     try {
-      await api(`/users/${profile.id}/follow`, { method: profile.is_following ? 'DELETE' : 'POST' });
-      setProfile({ ...profile, is_following: !profile.is_following, followers_count: profile.followers_count + (profile.is_following ? -1 : 1) });
+      const wasActiveOrPending = profile.is_following || profile.has_pending_follow_request;
+      if (wasActiveOrPending) {
+        await api(`/users/${profile.id}/follow`, { method: 'DELETE' });
+        setProfile({
+          ...profile,
+          is_following: false,
+          has_pending_follow_request: false,
+          followers_count: Math.max(0, profile.followers_count + (profile.is_following ? -1 : 0)),
+        });
+      } else {
+        const res = await api<{ message: string }>(`/users/${profile.id}/follow`, { method: 'POST' });
+        if (res.message === 'Requested') {
+          setProfile({ ...profile, has_pending_follow_request: true });
+        } else {
+          setProfile({
+            ...profile,
+            is_following: true,
+            has_pending_follow_request: false,
+            followers_count: profile.followers_count + 1,
+          });
+        }
+      }
     } catch (reason) { setActionError((reason as Error).message); }
     finally { setFollowingBusy(false); }
+  };
+
+  const openChat = async () => {
+    if (!profile || chatBusy) return;
+    setChatBusy(true); setActionError('');
+    try {
+      const conv = await api<Conversation>(`/messages/conversations/${profile.id}`, { method: 'POST' });
+      navigate(`/messages/${conv.id}`);
+    } catch (reason) {
+      setActionError((reason as Error).message);
+    } finally {
+      setChatBusy(false);
+    }
   };
 
   if (profileLoading) return <Loading />;
@@ -95,9 +130,14 @@ export function ProfilePage() {
           <div className="profile-buttons">
             {me?.id === profile.id
               ? <Link className="secondary-btn" to="/settings">Chỉnh sửa trang cá nhân</Link>
-              : <button className={profile.is_following ? 'secondary-btn' : 'primary-btn wide'} onClick={toggleFollow} disabled={followingBusy}>
-                  {profile.is_following ? 'Đang theo dõi' : <><UserPlus size={17} /> Theo dõi</>}
-                </button>}
+              : <>
+                  <button className={profile.is_following || profile.has_pending_follow_request ? 'secondary-btn' : 'primary-btn wide'} onClick={toggleFollow} disabled={followingBusy}>
+                    {profile.is_following ? 'Đang theo dõi' : profile.has_pending_follow_request ? 'Đã gửi yêu cầu' : <><UserPlus size={17} /> Theo dõi</>}
+                  </button>
+                  <button className="secondary-btn" onClick={openChat} disabled={chatBusy}>
+                    <Send size={15} /> Nhắn tin
+                  </button>
+                </>}
             <div className="profile-options"><button className="secondary-btn square" aria-label="Tùy chọn trang cá nhân" aria-expanded={menu} onClick={() => setMenu(!menu)}><MoreHorizontal /></button>
               {menu && <div className="dropdown">
                 <button onClick={() => { navigator.clipboard.writeText(`${window.location.origin}/${profile.username}`).then(() => setMessage('Đã sao chép liên kết trang cá nhân.')).catch(() => setActionError('Không thể sao chép liên kết.')); setMenu(false); }}>Sao chép liên kết</button>

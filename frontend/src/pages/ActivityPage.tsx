@@ -1,17 +1,19 @@
-import { Bell, Bookmark, CheckCheck, Heart, MessageCircle, Repeat2, Trash2, UserPlus, FileText } from 'lucide-react';
+import { Bell, Bookmark, Check, CheckCheck, FileText, Heart, MessageCircle, Repeat2, Trash2, UserPlus, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../App';
 import { Avatar } from '../components/Avatar';
 import { Empty, ErrorState, Loading } from '../components/States';
-import type { Notification, Page, Post } from '../types';
+import type { FollowRequest, Notification, Page, Post } from '../types';
 
 const icons = { post: FileText, like: Heart, reply: MessageCircle, follow: UserPlus, repost: Repeat2, bookmark: Bookmark, moderation: Bell };
 
 export function ActivityPage() {
   const { user } = useAuth();
   const [items, setItems] = useState<Notification[]>([]);
+  const [followRequests, setFollowRequests] = useState<FollowRequest[]>([]);
+  const [requestBusyId, setRequestBusyId] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [unread, setUnread] = useState(0);
@@ -22,7 +24,11 @@ export function ActivityPage() {
   const load = useCallback(async (offset = 0) => {
     setLoading(true); setError('');
     try {
-      const data = await api<{ items: Notification[]; unread_count: number; offset: number; limit: number }>(`/notifications?offset=${offset}&limit=20`);
+      const [data, reqData] = await Promise.all([
+        api<{ items: Notification[]; unread_count: number; offset: number; limit: number }>(`/notifications?offset=${offset}&limit=20`),
+        offset === 0 ? api<{ items: FollowRequest[]; total: number }>('/users/me/follow-requests').catch(() => ({ items: [], total: 0 })) : Promise.resolve(null),
+      ]);
+      if (reqData) setFollowRequests(reqData.items);
       if (!offset && !data.items.length) {
         const posts = await api<Page<Post>>('/posts?limit=8');
         const sampleTypes = ['like', 'reply', 'repost', 'follow'];
@@ -79,11 +85,66 @@ export function ActivityPage() {
     finally { setBusy(false); }
   };
 
+  const handleFollowRequest = async (requesterId: string, decision: 'accept' | 'reject') => {
+    if (requestBusyId) return;
+    setRequestBusyId(requesterId);
+    setError('');
+    try {
+      await api(`/users/me/follow-requests/${requesterId}/${decision}`, { method: 'POST' });
+      setFollowRequests((prev) => prev.filter((item) => item.requester.id !== requesterId));
+    } catch (reason) {
+      setError((reason as Error).message);
+    } finally {
+      setRequestBusyId('');
+    }
+  };
+
   return <>
     <div className="page-header row"><div><p className="eyebrow">{showingSamples ? 'HOẠT ĐỘNG MẪU' : 'CẬP NHẬT MỚI NHẤT'}</p><h1>Hoạt động {unread > 0 && <sup>{unread}</sup>}</h1></div>
       {unread > 0 && <button className="text-btn" disabled={busy || loading} onClick={() => act('all')}><CheckCheck /> Đọc tất cả</button>}
     </div>
     {error && <ErrorState message={error} retry={() => load()} />}
+    {followRequests.length > 0 && (
+      <section className="follow-requests-card surface" aria-label="Yêu cầu theo dõi">
+        <div className="follow-requests-head">
+          <div>
+            <p className="eyebrow">TÀI KHOẢN RIÊNG TƯ</p>
+            <h2>Yêu cầu theo dõi ({followRequests.length})</h2>
+          </div>
+        </div>
+        <div className="follow-requests-list">
+          {followRequests.map((req) => (
+            <div key={req.requester.id} className="follow-request-row">
+              <Link to={`/${req.requester.username}`} className="follow-request-user">
+                <Avatar user={req.requester} size={42} />
+                <div>
+                  <b>{req.requester.display_name}</b>
+                  <small>@{req.requester.username}</small>
+                </div>
+              </Link>
+              <div className="follow-request-actions">
+                <button
+                  type="button"
+                  className="primary-btn"
+                  disabled={requestBusyId === req.requester.id}
+                  onClick={() => handleFollowRequest(req.requester.id, 'accept')}
+                >
+                  <Check size={15} /> Chấp nhận
+                </button>
+                <button
+                  type="button"
+                  className="secondary-btn"
+                  disabled={requestBusyId === req.requester.id}
+                  onClick={() => handleFollowRequest(req.requester.id, 'reject')}
+                >
+                  <X size={15} /> Từ chối
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+    )}
     <div className="activity-list">{items.map((item) => {
       const Icon = icons[item.type as keyof typeof icons] || Bell;
       return <article key={item.id} className={`activity-row surface ${item.is_read ? '' : 'unread'}`}>
@@ -96,7 +157,7 @@ export function ActivityPage() {
         {!item.is_read && <b className="unread-dot" />}
       </article>;
     })}</div>
-    {loading ? <Loading /> : !error && !items.length ? <Empty title="Chưa có hoạt động" text="Lượt thích, trả lời và người theo dõi mới sẽ xuất hiện tại đây." /> : null}
+    {loading ? <Loading /> : !error && !items.length && !followRequests.length ? <Empty title="Chưa có hoạt động" text="Lượt thích, trả lời và người theo dõi mới sẽ xuất hiện tại đây." /> : null}
     {!loading && hasMore && !error && <button className="secondary-btn load-more" disabled={busy} onClick={() => load(nextOffset)}>Xem thêm</button>}
   </>;
 }

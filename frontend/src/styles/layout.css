@@ -154,6 +154,13 @@
   margin-left: max(244px, calc((100vw - 935px + 244px) / 2));
 }
 
+.main-column.messages-route {
+  width: calc(100% - 244px);
+  max-width: 1120px;
+  margin-left: max(244px, calc((100vw - 1120px + 244px) / 2));
+  padding-bottom: 0;
+}
+
 .page-header {
   padding: 26px 24px 20px;
   border-bottom: 1px solid var(--line);
@@ -231,6 +238,11 @@
     width: min(calc(100% - 72px), 1000px);
     margin-left: max(72px, calc((100vw - 1000px + 72px) / 2));
   }
+
+  .main-column.messages-route {
+    width: calc(100% - 72px);
+    margin-left: 72px;
+  }
 }
 
 @media (max-width: 1100px) {
@@ -289,9 +301,21 @@
   }
 
   .topbar-actions .icon-btn {
+    position: relative;
     width: 44px;
     height: 44px;
     color: var(--text);
+  }
+
+  .topbar-badge {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    min-width: 17px;
+    height: 17px;
+    font-size: 10px;
+    padding: 0 4px;
+    margin: 0;
   }
 
   .bottom-nav {
@@ -338,12 +362,18 @@
 
   .main-column,
   .main-column.feed-route,
+  .main-column.messages-route,
   .main-column:has(.profile-head) {
     width: 100%;
     max-width: 100%;
     margin: 0;
     border: 0;
     padding-bottom: calc(74px + env(safe-area-inset-bottom));
+  }
+
+  .main-column.messages-route {
+    min-height: 0;
+    padding-bottom: 0;
   }
 
   .page-header {

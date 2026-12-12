@@ -5,6 +5,7 @@ import { PostCard } from '../components/PostCard';
 import { Empty, ErrorState, Loading } from '../components/States';
 import { Link } from 'react-router-dom';
 import { Avatar } from '../components/Avatar';
+import { StoryBar } from '../components/StoryBar';
 import { useAuth } from '../App';
 
 export function FeedPage({ mode }: { mode: 'home' | 'following' | 'saved' | 'all' }) {
@@ -42,7 +43,7 @@ export function FeedPage({ mode }: { mode: 'home' | 'following' | 'saved' | 'all
         <div className="feed-tabs"><Link className={mode === 'home' ? 'active' : ''} to="/">Dành cho bạn</Link><Link className={mode === 'following' ? 'active' : ''} to="/following">Đang theo dõi</Link><Link className={mode === 'all' ? 'active' : ''} to="/posts">Tất cả bài viết</Link></div>
         {mode === 'saved' && <><p className="eyebrow">THƯ VIỆN CỦA BẠN</p><h1>Đã lưu</h1></>}
       </div>
-      {mode === 'home' && suggested.length > 0 && <div className="people-strip" aria-label="Khám phá tài khoản">{suggested.map((person) => <Link to={`/${person.username}`} key={person.id}><span className="story-ring"><Avatar user={person} size={62} /></span><small>{person.username}</small></Link>)}</div>}
+      {mode === 'home' && <StoryBar />}
       {loading ? <Loading /> : posts.length ? <div className="post-list">{posts.map((post) => <PostCard key={post.id} initial={post} onUpdate={(updated) => setPosts((current) => current.map((item) => item.id === updated.id ? updated : item))} onDelete={(id) => { setPosts((old) => old.filter((p) => p.id !== id)); setTotal((current) => Math.max(0, current - 1)); }} />)}</div> : !error && <Empty title={mode === 'saved' ? 'Chưa có bài viết đã lưu' : 'Bảng tin đang yên tĩnh'} text={mode === 'saved' ? 'Nhấn biểu tượng lưu trên một bài viết để xem lại tại đây.' : 'Theo dõi thêm người hoặc chia sẻ bài viết đầu tiên.'} />}
       {error && <ErrorState message={error} retry={posts.length ? loadMore : load} />}
       {!loading && posts.length < total && !error && <button className="secondary-btn load-more" disabled={moreBusy} onClick={loadMore}>{moreBusy ? 'Đang tải...' : 'Xem thêm'}</button>}

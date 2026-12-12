@@ -87,6 +87,16 @@ export function saveSession(data: { access_token: string; refresh_token: string;
   localStorage.setItem('user', JSON.stringify(data.user));
 }
 
+export function getWsUrl(path: string): string {
+  const apiUrl = getApiUrl();
+  if (apiUrl.startsWith('http://') || apiUrl.startsWith('https://')) {
+    return apiUrl.replace(/^http/, 'ws') + path;
+  }
+  const proto = typeof window !== 'undefined' && window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const host = typeof window !== 'undefined' ? window.location.host : 'localhost:5173';
+  return `${proto}//${host}${apiUrl}${path}`;
+}
+
 export function clearSession() {
   localStorage.removeItem('access_token');
   localStorage.removeItem('refresh_token');

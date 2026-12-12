@@ -71,6 +71,7 @@ class UserPublic(UserSummary):
     replies_count: int = 0
     reposts_count: int = 0
     is_following: bool = False
+    has_pending_follow_request: bool = False
     is_private: bool = False
 
 
@@ -288,3 +289,79 @@ class AIAssistantResponse(BaseModel):
     content: str
     sources: list[AISource] = Field(default_factory=list)
     disclaimer: str | None = None
+
+
+class StoryCreate(BaseModel):
+    media_url: str = Field(min_length=1, max_length=500)
+    mime_type: str = Field(min_length=3, max_length=100)
+    caption: str | None = Field(default=None, max_length=300)
+
+
+class StoryOut(ORMModel):
+    id: uuid.UUID
+    author: UserSummary
+    media_url: str
+    mime_type: str
+    caption: str | None = None
+    expires_at: datetime
+    created_at: datetime
+    views_count: int = 0
+    viewed: bool = False
+
+
+class StoryGroupOut(BaseModel):
+    author: UserSummary
+    stories: list[StoryOut]
+    has_unseen: bool = False
+    latest_at: datetime
+
+
+class StoryViewerOut(BaseModel):
+    viewer: UserSummary
+    viewed_at: datetime
+
+
+class DirectMessageCreate(BaseModel):
+    content: str = Field(default="", max_length=2000)
+    media_url: str | None = Field(default=None, max_length=500)
+    shared_post_id: uuid.UUID | None = None
+
+    @model_validator(mode="after")
+    def require_payload(self):
+        self.content = self.content.strip()
+        if not self.content and not self.media_url and not self.shared_post_id:
+            raise ValueError("Tin nhắn không được để trống")
+        return self
+
+
+class DirectMessageOut(ORMModel):
+    id: uuid.UUID
+    conversation_id: uuid.UUID
+    sender: UserSummary
+    content: str
+    media_url: str | None = None
+    shared_post_id: uuid.UUID | None = None
+    read_at: datetime | None = None
+    created_at: datetime
+
+
+class ConversationOut(BaseModel):
+    id: uuid.UUID
+    peer: UserSummary
+    last_message: DirectMessageOut | None = None
+    unread_count: int = 0
+    updated_at: datetime
+
+
+class UnreadCountOut(BaseModel):
+    unread_count: int
+
+
+class FollowRequestOut(BaseModel):
+    requester: UserSummary
+    created_at: datetime
+
+
+class FollowRequestList(BaseModel):
+    items: list[FollowRequestOut]
+    total: int

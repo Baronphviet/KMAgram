@@ -1,4 +1,4 @@
-import { Bookmark, Camera, Clapperboard, Heart, Home, LogOut, PlusSquare, Search, Settings, Shield, UserRound, X } from 'lucide-react';
+import { Bookmark, Camera, Clapperboard, Heart, Home, LogOut, MessageCircle, PlusSquare, Search, Settings, Shield, UserRound, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../App';
@@ -7,7 +7,7 @@ import { Composer } from './Composer';
 import { api } from '../api';
 
 const nav = [
-  ['/', Home, 'Trang chủ'], ['/shorts', Clapperboard, 'Shorts'], ['/search', Search, 'Khám phá'], ['/activity', Heart, 'Thông báo'],
+  ['/', Home, 'Trang chủ'], ['/shorts', Clapperboard, 'Shorts'], ['/search', Search, 'Khám phá'], ['/messages', MessageCircle, 'Tin nhắn'], ['/activity', Heart, 'Thông báo'],
 ] as const;
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -17,15 +17,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [createOpen, setCreateOpen] = useState(false);
   const [createKind, setCreateKind] = useState<'post' | 'short'>('post');
   const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const [unreadMessages, setUnreadMessages] = useState(0);
   useEffect(() => {
     let active = true;
-    const refresh = () => api<{ unread_count: number }>('/notifications?limit=1').then((result) => {
+    const refreshNotifs = () => api<{ unread_count: number }>('/notifications?limit=1').then((result) => {
       if (active) setUnreadNotifications(result.unread_count);
     }).catch(() => undefined);
-    window.addEventListener('kma:notifications-changed', refresh);
-    refresh();
-    const timer = window.setInterval(refresh, 30000);
-    return () => { active = false; window.clearInterval(timer); window.removeEventListener('kma:notifications-changed', refresh); };
+    const refreshMsgs = () => api<{ unread_count: number }>('/messages/unread-count').then((result) => {
+      if (active) setUnreadMessages(result.unread_count);
+    }).catch(() => undefined);
+    const refreshAll = () => { refreshNotifs(); refreshMsgs(); };
+    window.addEventListener('kma:notifications-changed', refreshNotifs);
+    window.addEventListener('kma:messages-changed', refreshMsgs);
+    refreshAll();
+    const timer = window.setInterval(refreshAll, 30000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener('kma:notifications-changed', refreshNotifs);
+      window.removeEventListener('kma:messages-changed', refreshMsgs);
+    };
   }, [location.pathname]);
   useEffect(() => {
     if (!createOpen) return;
@@ -46,6 +57,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   const feedRoute = ['/', '/following', '/saved', '/shorts', '/posts'].includes(location.pathname);
+  const messagesRoute = location.pathname.startsWith('/messages');
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -54,6 +66,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <span className="mobile-title">KMAgram</span>
         </NavLink>
         <div className="topbar-actions">
+          <NavLink to="/messages" className="icon-btn topbar-msg-btn" aria-label="Tin nhắn">
+            <MessageCircle size={21} />
+            {unreadMessages > 0 && <b className="nav-badge topbar-badge">{unreadMessages > 99 ? '99+' : unreadMessages}</b>}
+          </NavLink>
           <NavLink to="/saved" className="icon-btn" aria-label="Đã lưu"><Bookmark size={21} /></NavLink>
           <NavLink to="/settings" className="icon-btn" aria-label="Cài đặt"><Settings size={21} /></NavLink>
           {user?.role === 'admin' && <NavLink to="/moderation" className="icon-btn" aria-label="Quản trị"><Shield size={21} /></NavLink>}
@@ -62,7 +78,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <nav className="sidebar">
         <NavLink to="/" className="brand sidebar-brand"><span className="brand-mark"><Camera /></span><b>KMAgram</b></NavLink>
         <div className="nav-list">
-          {nav.map(([to, Icon, label]) => <NavLink key={to} to={to} end={to === '/'} className="nav-item"><Icon /><span>{label}</span>{to === '/activity' && unreadNotifications > 0 && <b className="nav-badge">{unreadNotifications > 99 ? '99+' : unreadNotifications}</b>}</NavLink>)}
+          {nav.map(([to, Icon, label]) => {
+            const badge = to === '/activity' ? unreadNotifications : to === '/messages' ? unreadMessages : 0;
+            return (
+              <NavLink key={to} to={to} end={to === '/'} className="nav-item">
+                <Icon />
+                <span>{label}</span>
+                {badge > 0 && <b className="nav-badge">{badge > 99 ? '99+' : badge}</b>}
+              </NavLink>
+            );
+          })}
           <button className="nav-item" onClick={() => { setCreateKind('post'); setCreateOpen(true); }}><PlusSquare /><span>Tạo</span></button>
           <NavLink to={`/${user?.username}`} className="nav-item"><UserRound /><span>Trang cá nhân</span></NavLink>
         </div>
@@ -73,7 +98,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <button className="nav-item logout" onClick={logout}><LogOut /><span>Đăng xuất</span></button>
         </div>
       </nav>
-      <main className={`main-column ${feedRoute ? 'feed-route' : ''}`} key={location.pathname}>{children}</main>
+      <main className={`main-column ${feedRoute ? 'feed-route' : ''} ${messagesRoute ? 'messages-route' : ''}`} key={messagesRoute ? 'messages' : location.pathname}>{children}</main>
       <nav className="bottom-nav">
         <NavLink to="/" end aria-label="Trang chủ"><Home /></NavLink>
         <NavLink to="/shorts" aria-label="Shorts"><Clapperboard /></NavLink>

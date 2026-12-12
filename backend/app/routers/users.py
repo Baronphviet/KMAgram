@@ -7,10 +7,10 @@ from sqlalchemy.orm import Session
 from app.api_key_crypto import encrypt_api_key
 from app.database import get_db
 from app.deps import get_current_user, get_optional_user, pagination
-from app.models import Follow, NotificationType, User, UserStatus
-from app.schemas import Message, UserCreate, UserList, UserMe, UserPublic, UserUpdate
+from app.models import Follow, FollowRequest, NotificationType, User, UserStatus
+from app.schemas import FollowRequestList, FollowRequestOut, Message, UserCreate, UserList, UserMe, UserPublic, UserUpdate
 from app.security import hash_password
-from app.services import notify, user_public
+from app.services import notify, user_public, user_summary
 
 router = APIRouter(prefix="/users", tags=["User"])
 
@@ -85,6 +85,53 @@ def deactivate_me(user: User = Depends(get_current_user), db: Session = Depends(
     return Message(message="Account deactivated; logging in will reactivate it")
 
 
+@router.get("/me/follow-requests", response_model=FollowRequestList)
+def list_follow_requests(current: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    rows = db.scalars(
+        select(FollowRequest)
+        .join(User, User.id == FollowRequest.requester_id)
+        .where(FollowRequest.target_id == current.id, User.status == UserStatus.ACTIVE)
+        .order_by(FollowRequest.created_at.desc())
+    ).all()
+    items = [
+        FollowRequestOut(requester=user_summary(row.requester), created_at=row.created_at) for row in rows
+    ]
+    return FollowRequestList(items=items, total=len(items))
+
+
+@router.post("/me/follow-requests/{requester_id}/accept", response_model=Message)
+def accept_follow_request(
+    requester_id: uuid.UUID, current: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    req = db.get(FollowRequest, {"requester_id": requester_id, "target_id": current.id})
+    if not req:
+        raise HTTPException(status_code=404, detail="Follow request not found")
+    db.delete(req)
+    if not db.get(Follow, {"follower_id": requester_id, "following_id": current.id}):
+        db.add(Follow(follower_id=requester_id, following_id=current.id))
+        notify(
+            db,
+            requester_id,
+            current,
+            NotificationType.FOLLOW,
+            f"@{current.username} đã chấp nhận yêu cầu theo dõi của bạn",
+        )
+    db.commit()
+    return Message(message="Accepted")
+
+
+@router.post("/me/follow-requests/{requester_id}/reject", response_model=Message)
+def reject_follow_request(
+    requester_id: uuid.UUID, current: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    req = db.get(FollowRequest, {"requester_id": requester_id, "target_id": current.id})
+    if not req:
+        raise HTTPException(status_code=404, detail="Follow request not found")
+    db.delete(req)
+    db.commit()
+    return Message(message="Rejected")
+
+
 @router.get("/{username}", response_model=UserPublic)
 def get_profile(
     username: str,
@@ -106,6 +153,19 @@ def follow_user(user_id: uuid.UUID, current: User = Depends(get_current_user), d
         raise HTTPException(status_code=400, detail="You cannot follow yourself")
     if db.get(Follow, {"follower_id": current.id, "following_id": target.id}):
         return Message(message="Already following")
+    if target.is_private:
+        if db.get(FollowRequest, {"requester_id": current.id, "target_id": target.id}):
+            return Message(message="Requested")
+        db.add(FollowRequest(requester_id=current.id, target_id=target.id))
+        notify(
+            db,
+            target.id,
+            current,
+            NotificationType.FOLLOW,
+            f"@{current.username} đã gửi yêu cầu theo dõi bạn",
+        )
+        db.commit()
+        return Message(message="Requested")
     db.add(Follow(follower_id=current.id, following_id=target.id))
     notify(db, target.id, current, NotificationType.FOLLOW, f"@{current.username} followed you")
     db.commit()
@@ -117,8 +177,15 @@ def unfollow_user(
     user_id: uuid.UUID, current: User = Depends(get_current_user), db: Session = Depends(get_db)
 ):
     follow = db.get(Follow, {"follower_id": current.id, "following_id": user_id})
+    req = db.get(FollowRequest, {"requester_id": current.id, "target_id": user_id})
+    changed = False
     if follow:
         db.delete(follow)
+        changed = True
+    if req:
+        db.delete(req)
+        changed = True
+    if changed:
         db.commit()
     return Message(message="Unfollowed")
 

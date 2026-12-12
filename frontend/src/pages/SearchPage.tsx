@@ -56,21 +56,36 @@ export function SearchPage() {
     if (followingBusy.includes(person.id)) return;
     setFollowingBusy((ids) => [...ids, person.id]);
     try {
-      await api(`/users/${person.id}/follow`, { method: person.is_following ? 'DELETE' : 'POST' });
-      const update = (entry: User) => entry.id === person.id ? {
-        ...entry,
-        is_following: !person.is_following,
-        followers_count: Math.max(0, entry.followers_count + (person.is_following ? -1 : 1)),
-      } : entry;
-      setSuggestions((items) => items.map(update));
-      setUsers((items) => items.map(update));
+      const wasActiveOrPending = person.is_following || person.has_pending_follow_request;
+      if (wasActiveOrPending) {
+        await api(`/users/${person.id}/follow`, { method: 'DELETE' });
+        const update = (entry: User) => entry.id === person.id ? {
+          ...entry,
+          is_following: false,
+          has_pending_follow_request: false,
+          followers_count: Math.max(0, entry.followers_count + (person.is_following ? -1 : 0)),
+        } : entry;
+        setSuggestions((items) => items.map(update));
+        setUsers((items) => items.map(update));
+      } else {
+        const res = await api<{ message: string }>(`/users/${person.id}/follow`, { method: 'POST' });
+        const requested = res.message === 'Requested';
+        const update = (entry: User) => entry.id === person.id ? {
+          ...entry,
+          is_following: !requested,
+          has_pending_follow_request: requested,
+          followers_count: entry.followers_count + (requested ? 0 : 1),
+        } : entry;
+        setSuggestions((items) => items.map(update));
+        setUsers((items) => items.map(update));
+      }
     } catch (reason) { setError((reason as Error).message); }
     finally { setFollowingBusy((ids) => ids.filter((id) => id !== person.id)); }
   };
 
   const userRows = (items: User[]) => <div className="user-results">{items.map((person) => <div className="user-row surface" key={person.id}>
     <Link to={`/${person.username}`}><Avatar user={person} /><div><b>{person.display_name}</b><span>@{person.username}</span><small>{person.followers_count} người theo dõi</small></div></Link>
-    {person.id !== currentUser?.id && <button className={person.is_following ? 'secondary-btn following-btn' : 'secondary-btn'} disabled={followingBusy.includes(person.id)} onClick={() => toggleFollow(person)}>{person.is_following ? <Check size={16} /> : <UserPlus size={16} />}{person.is_following ? 'Đang theo dõi' : 'Theo dõi'}</button>}
+    {person.id !== currentUser?.id && <button className={person.is_following || person.has_pending_follow_request ? 'secondary-btn following-btn' : 'secondary-btn'} disabled={followingBusy.includes(person.id)} onClick={() => toggleFollow(person)}>{person.is_following ? <Check size={16} /> : <UserPlus size={16} />}{person.is_following ? 'Đang theo dõi' : person.has_pending_follow_request ? 'Đã gửi yêu cầu' : 'Theo dõi'}</button>}
   </div>)}</div>;
 
   return <>

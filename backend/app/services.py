@@ -5,7 +5,19 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.config import settings
-from app.models import Bookmark, Follow, Like, Notification, Post, RefreshToken, Reply, Repost, User, UserStatus
+from app.models import (
+    Bookmark,
+    Follow,
+    FollowRequest,
+    Like,
+    Notification,
+    Post,
+    RefreshToken,
+    Reply,
+    Repost,
+    User,
+    UserStatus,
+)
 from app.schemas import MediaOut, PostOut, UserMe, UserPublic, UserSummary
 from app.security import create_token
 
@@ -34,6 +46,12 @@ def user_public(db: Session, user: User, viewer: User | None = None, include_ema
         .where(Repost.user_id == user.id, ~Post.is_blocked)
     ) or 0
     follows = bool(viewer and db.get(Follow, {"follower_id": viewer.id, "following_id": user.id}))
+    pending_request = bool(
+        viewer
+        and viewer.id != user.id
+        and not follows
+        and db.get(FollowRequest, {"requester_id": viewer.id, "target_id": user.id})
+    )
     values = {
         **UserPublic.model_validate(user).model_dump(),
         "followers_count": followers,
@@ -42,6 +60,7 @@ def user_public(db: Session, user: User, viewer: User | None = None, include_ema
         "replies_count": replies,
         "reposts_count": reposts,
         "is_following": follows,
+        "has_pending_follow_request": pending_request,
     }
     if include_email:
         values["email"] = user.email
