@@ -1,4 +1,4 @@
-import { Bot, Camera, ChevronRight, KeyRound, LoaderCircle, Moon, Server, ShieldCheck, Trash2 } from 'lucide-react';
+import { Camera, ChevronRight, LoaderCircle, Moon, Server, ShieldCheck, Trash2 } from 'lucide-react';
 import { FormEvent, useRef, useState } from 'react';
 import { api, getApiUrl, getDefaultApiUrl, setApiUrl } from '../api';
 import { useAuth } from '../App';
@@ -9,9 +9,6 @@ import type { Media, User } from '../types';
 export function SettingsPage() {
   const { user, setUser, logout } = useAuth();
   const [busy, setBusy] = useState(false);
-  const [aiBusy, setAiBusy] = useState(false);
-  const [keyBusy, setKeyBusy] = useState(false);
-  const [googleApiKey, setGoogleApiKey] = useState('');
   const [notice, setNotice] = useState('');
   const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
@@ -37,40 +34,6 @@ export function SettingsPage() {
       setNotice((reason as Error).message);
     } finally {
       setBusy(false);
-    }
-  };
-
-  const saveApiKey = async (remove = false) => {
-    if (!remove && !googleApiKey.trim()) return;
-    setKeyBusy(true); setNotice('');
-    try {
-      const next = await api<User>('/users/me', {
-        method: 'PATCH',
-        body: JSON.stringify({ google_api_key: remove ? '' : googleApiKey.trim() }),
-      });
-      persistUser(next);
-      setGoogleApiKey('');
-      setNotice(remove ? 'Đã xóa Google API key.' : 'Đã mã hóa và lưu Google API key.');
-    } catch (reason) {
-      setNotice((reason as Error).message);
-    } finally {
-      setKeyBusy(false);
-    }
-  };
-
-  const toggleAi = async () => {
-    setAiBusy(true); setNotice('');
-    try {
-      const next = await api<User>('/users/me', {
-        method: 'PATCH',
-        body: JSON.stringify({ ai_assistant_enabled: !user.ai_assistant_enabled }),
-      });
-      persistUser(next);
-      setNotice(next.ai_assistant_enabled ? 'Đã bật AI Assistant.' : 'Đã tắt AI Assistant.');
-    } catch (reason) {
-      setNotice((reason as Error).message);
-    } finally {
-      setAiBusy(false);
     }
   };
 
@@ -145,33 +108,6 @@ export function SettingsPage() {
       </div>
       <button className="primary-btn save-btn" disabled={busy}>{busy && <LoaderCircle className="spin" />} Lưu thay đổi</button>
     </form></section>
-    <section className="api-key-card surface">
-      <div className="ai-setting-icon"><KeyRound /></div>
-      <div className="api-key-content">
-        <b>Google Gemini API key</b>
-        <small>Key riêng của bạn dùng cho viết, hỏi đáp, tóm tắt và fact-check bằng Gemini.</small>
-        <div className="api-key-form">
-          <input
-            type="password"
-            autoComplete="off"
-            value={googleApiKey}
-            onChange={(event) => setGoogleApiKey(event.target.value)}
-            placeholder={user.has_google_api_key ? 'Đã cấu hình — nhập key mới để thay thế' : 'Nhập Google API key'}
-            aria-label="Google API key"
-          />
-          <button className="primary-btn" disabled={keyBusy || !googleApiKey.trim()} onClick={() => saveApiKey()}>
-            {keyBusy ? <LoaderCircle className="spin" /> : 'Lưu key'}
-          </button>
-          {user.has_google_api_key && <button className="text-btn danger" disabled={keyBusy} onClick={() => saveApiKey(true)}>Xóa key</button>}
-        </div>
-        <em>Key được mã hóa trước khi lưu và không bao giờ được gửi lại về trình duyệt.</em>
-      </div>
-    </section>
-    <section className="ai-setting-card surface">
-      <div className="ai-setting-icon"><Bot /></div>
-      <div><b>AI Assistant</b><small>Trò chuyện với Gemini để tạo caption theo phong cách bạn muốn từ nội dung ảnh do Florence-2-large nhận diện.</small><em>Mô tả ảnh chạy bằng model Hugging Face trên máy chủ.</em></div>
-      <button className={user.ai_assistant_enabled ? 'toggle-switch active' : 'toggle-switch'} onClick={toggleAi} disabled={aiBusy} role="switch" aria-checked={Boolean(user.ai_assistant_enabled)} aria-label="Bật hoặc tắt AI Assistant"><span /></button>
-    </section>
     {window.electronAPI?.isDesktop && (
       <section className="api-key-card surface">
         <div className="ai-setting-icon"><Server /></div>

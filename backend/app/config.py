@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     debug: bool = False
     upload_dir: str = "uploads"
     media_base_url: str = "http://localhost:8000/uploads"
-    max_upload_mb: int = 25
+    max_upload_mb: int = 50
     image_model_path: str = str(PROJECT_ROOT / "best_model.pth")
     ai_generated_threshold: float = Field(default=0.5, ge=0, le=1)
     image_model_device: str = "cpu"

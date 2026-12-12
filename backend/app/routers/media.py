@@ -1,19 +1,14 @@
+import mimetypes
 import os
 import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
-from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
 from app.deps import get_current_user
-from app.image_authenticity import (
-    ImageAuthenticityUnavailableError,
-    InvalidImageError,
-    classify_image,
-)
 from app.models import Media, User
 from app.schemas import MediaOut, Message
 
@@ -21,12 +16,48 @@ router = APIRouter(prefix="/media", tags=["Media"])
 
 IMAGE_TYPES = {
     "image/jpeg": ".jpg",
+    "image/jpg": ".jpg",
     "image/png": ".png",
     "image/webp": ".webp",
     "image/gif": ".gif",
+    "image/heic": ".heic",
+    "image/heif": ".heif",
 }
-VIDEO_TYPES = {"video/mp4": ".mp4", "video/webm": ".webm"}
+VIDEO_TYPES = {
+    "video/mp4": ".mp4",
+    "video/webm": ".webm",
+    "video/quicktime": ".mov",
+    "video/x-m4v": ".m4v",
+    "video/3gpp": ".3gp",
+}
 ALLOWED_TYPES = IMAGE_TYPES | VIDEO_TYPES
+EXT_TO_MIME = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+    ".heic": "image/heic",
+    ".heif": "image/heif",
+    ".mp4": "video/mp4",
+    ".mov": "video/quicktime",
+    ".m4v": "video/x-m4v",
+    ".webm": "video/webm",
+    ".3gp": "video/3gpp",
+}
+
+
+def _resolve_content_type(file: UploadFile) -> str:
+    content_type = (file.content_type or "").split(";")[0].strip().lower()
+    if content_type in ALLOWED_TYPES:
+        return content_type
+    suffix = Path(file.filename or "").suffix.lower()
+    if suffix in EXT_TO_MIME:
+        return EXT_TO_MIME[suffix]
+    guessed, _ = mimetypes.guess_type(file.filename or "")
+    if guessed and guessed.lower() in ALLOWED_TYPES:
+        return guessed.lower()
+    return content_type
 
 
 @router.post("", response_model=MediaOut, status_code=status.HTTP_201_CREATED)
@@ -36,7 +67,7 @@ async def upload_media(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    content_type = file.content_type or ""
+    content_type = _resolve_content_type(file)
     if content_type not in ALLOWED_TYPES:
         raise HTTPException(status_code=415, detail="Định dạng tệp không được hỗ trợ")
 
@@ -45,16 +76,6 @@ async def upload_media(
         raise HTTPException(status_code=413, detail=f"Tệp vượt quá {settings.max_upload_mb} MB")
 
     is_ai_generated = None
-    if content_type in IMAGE_TYPES:
-        try:
-            result = await run_in_threadpool(classify_image, content)
-            is_ai_generated = result.is_ai_generated
-        except InvalidImageError as exc:
-            raise HTTPException(status_code=415, detail="Tệp tải lên không phải là ảnh hợp lệ") from exc
-        except ImageAuthenticityUnavailableError:
-            # Let uploads continue if the detector is temporarily unavailable;
-            # null means this image has not been classified.
-            is_ai_generated = None
 
     suffix = ALLOWED_TYPES[content_type]
     filename = f"{uuid.uuid4().hex}{suffix}"

@@ -1,13 +1,12 @@
 import { formatDistanceToNowStrict } from 'date-fns';
 import { vi } from 'date-fns/locale';
-import { Bookmark, Heart, MessageCircle, MoreHorizontal, Pencil, Repeat2, Send, Shield, Sparkles, Trash2 } from 'lucide-react';
+import { Bookmark, Heart, MessageCircle, MoreHorizontal, Pencil, Repeat2, Send, Shield, Trash2 } from 'lucide-react';
 import { FormEvent, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../App';
 import type { Post } from '../types';
 import { Avatar } from './Avatar';
-import { AIAssistantPanel } from './AIAssistantPanel';
 import { RepliesPanel } from './RepliesPanel';
 import { Dialog } from './Dialog';
 import { UserListDialog } from './UserListDialog';
@@ -19,7 +18,6 @@ export function PostCard({ initial, onDelete, onUpdate }: { initial: Post; onDel
   const [post, setPost] = useState(initial);
   const [repliesOpen, setRepliesOpen] = useState(false);
   const [menu, setMenu] = useState(false);
-  const [aiOpen, setAiOpen] = useState(false);
   const { user } = useAuth();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
@@ -99,11 +97,10 @@ export function PostCard({ initial, onDelete, onUpdate }: { initial: Post; onDel
         </header>
         {post.media.length > 0 && <div className={`post-media-grid ${post.media.length === 1 ? 'single' : ''}`}>
         {post.media.map((media) => media.mime_type.startsWith('video/') ? (
-          <video key={media.id} className="post-media" controls src={media.url} />
+          <video key={media.id} className="post-media" controls playsInline preload="metadata" src={media.url} />
         ) : (
           <div key={media.id} className="post-image-frame">
             <img className="post-media" src={media.url} alt={`Bài viết của ${post.author.display_name}`} loading="lazy" />
-            {media.is_ai_generated && <span className="ai-image-label"><Sparkles size={14} /> Ảnh do AI tạo</span>}
           </div>
         ))}
         </div>}
@@ -126,7 +123,6 @@ export function PostCard({ initial, onDelete, onUpdate }: { initial: Post; onDel
           <button className={`bookmark-action ${post.bookmarked ? 'active-bookmark' : ''}`} onClick={() => toggle('bookmarks', post.bookmarked)}>
             <Bookmark fill={post.bookmarked ? 'currentColor' : 'none'} />
           </button>
-          {user?.ai_assistant_enabled && <button className={aiOpen ? 'ai-post-trigger active' : 'ai-post-trigger'} onClick={() => setAiOpen((open) => !open)} aria-label="Mở AI Assistant"><Sparkles /></button>}
         </div>
         <div className="post-interaction-counts">
           <button className="post-likes text-btn" onClick={() => setPeople('likes')}>{post.likes_count.toLocaleString('vi-VN')} lượt thích</button>
@@ -135,7 +131,6 @@ export function PostCard({ initial, onDelete, onUpdate }: { initial: Post; onDel
         {error && !editing && <p className="form-error action-feedback" role="alert">{error}</p>}
         {message && <p className="form-success action-feedback" role="status">{message}</p>}
         {post.content && <p className="post-content"><Link to={`/${post.author.username}`}>{post.author.username}</Link> {post.content}</p>}
-        {aiOpen && <AIAssistantPanel postId={post.id} />}
         {post.replies_count > 0 && !repliesOpen && (
           <button className="conversation-trigger" onClick={() => setRepliesOpen(true)}>
             Xem {post.replies_count} bình luận

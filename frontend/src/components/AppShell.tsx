@@ -1,11 +1,10 @@
-import { Bookmark, Camera, Clapperboard, Heart, Home, LogOut, Music2, PlusSquare, Search, Settings, Shield, UserRound, X } from 'lucide-react';
+import { Bookmark, Camera, Clapperboard, Heart, Home, LogOut, PlusSquare, Search, Settings, Shield, UserRound, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../App';
 import type { Post } from '../types';
 import { Composer } from './Composer';
 import { api } from '../api';
-import { MusicPlayer } from './MusicPlayer';
 
 const nav = [
   ['/', Home, 'Trang chủ'], ['/shorts', Clapperboard, 'Shorts'], ['/search', Search, 'Khám phá'], ['/activity', Heart, 'Thông báo'],
@@ -50,10 +49,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="app-shell">
       <header className="topbar">
-        <NavLink to="/" className="brand" aria-label="KMAgram"><span className="brand-mark"><Camera /></span></NavLink>
-        <span className="mobile-title">KMAgram</span>
-        <NavLink to="/activity" className="icon-btn mobile-menu" aria-label="Thông báo"><Heart size={23} /></NavLink>
-        {user?.role === 'admin' && <NavLink to="/admin" className="icon-btn mobile-menu" aria-label="Quản trị"><Shield size={23} /></NavLink>}
+        <NavLink to="/" className="brand" aria-label="KMAgram">
+          <span className="brand-mark"><Camera /></span>
+          <span className="mobile-title">KMAgram</span>
+        </NavLink>
+        <div className="topbar-actions">
+          <NavLink to="/saved" className="icon-btn" aria-label="Đã lưu"><Bookmark size={21} /></NavLink>
+          <NavLink to="/settings" className="icon-btn" aria-label="Cài đặt"><Settings size={21} /></NavLink>
+          {user?.role === 'admin' && <NavLink to="/admin" className="icon-btn" aria-label="Quản trị"><Shield size={21} /></NavLink>}
+        </div>
       </header>
       <nav className="sidebar">
         <NavLink to="/" className="brand sidebar-brand"><span className="brand-mark"><Camera /></span><b>KMAgram</b></NavLink>
@@ -63,7 +67,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <NavLink to={`/${user?.username}`} className="nav-item"><UserRound /><span>Trang cá nhân</span></NavLink>
         </div>
         <div className="nav-secondary">
-          <button className="nav-item" onClick={() => window.dispatchEvent(new Event('kma:music-open'))}><Music2 /><span>Nhạc của tôi</span></button>
           <NavLink to="/saved" className="nav-item"><Bookmark /><span>Đã lưu</span></NavLink>
           <NavLink to="/settings" className="nav-item"><Settings /><span>Cài đặt</span></NavLink>
           {user?.role === 'admin' && <NavLink to="/admin" className="nav-item"><Shield /><span>Quản trị</span></NavLink>}
@@ -71,7 +74,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </nav>
       <main className={`main-column ${feedRoute ? 'feed-route' : ''}`} key={location.pathname}>{children}</main>
-      <MusicPlayer />
       <nav className="bottom-nav">
         <NavLink to="/" end aria-label="Trang chủ"><Home /></NavLink>
         <NavLink to="/shorts" aria-label="Shorts"><Clapperboard /></NavLink>
