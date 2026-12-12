@@ -6,6 +6,7 @@ from sqlalchemy import func, or_, select, union
 from sqlalchemy.orm import Session, selectinload
 
 from app.config import settings
+from app.realtime import push_to_user_sync
 from app.models import (
     Bookmark,
     Follow,
@@ -201,6 +202,17 @@ def notify(
             post_id=post_id,
             target_user_id=target_user_id,
         )
+    )
+    push_to_user_sync(
+        recipient_id,
+        {
+            "type": "notification.created",
+            "notification_type": notification_type.value,
+            "message": message,
+            "post_id": str(post_id) if post_id else None,
+            "target_user_id": str(target_user_id) if target_user_id else None,
+            "actor": user_summary(actor).model_dump(mode="json"),
+        },
     )
 
 

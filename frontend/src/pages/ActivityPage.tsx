@@ -60,6 +60,11 @@ export function ActivityPage() {
     finally { setLoading(false); }
   }, []);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    const onLive = () => { window.setTimeout(() => load(0), 150); };
+    window.addEventListener('kma:notification-received', onLive);
+    return () => window.removeEventListener('kma:notification-received', onLive);
+  }, [load]);
 
   const act = async (action: 'all' | 'read' | 'delete', item?: Notification) => {
     if (busy || loading) return;

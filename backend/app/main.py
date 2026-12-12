@@ -1,3 +1,5 @@
+import asyncio
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -7,6 +9,7 @@ from sqlalchemy import text
 
 from app.config import settings
 from app.database import engine
+from app.realtime import set_event_loop
 from app.routers import (
     auth,
     feed,
@@ -22,6 +25,12 @@ from app.routers import (
 )
 from app.schemas import Health
 
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    set_event_loop(asyncio.get_running_loop())
+    yield
+
+
 app = FastAPI(
     title=settings.app_name,
     version="1.0.0",
@@ -29,6 +38,7 @@ app = FastAPI(
     openapi_url=f"{settings.api_prefix}/openapi.json",
     docs_url="/docs",
     redoc_url="/redoc",
+    lifespan=lifespan,
 )
 
 app.add_middleware(

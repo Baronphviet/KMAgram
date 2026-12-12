@@ -1,10 +1,18 @@
 import { Bookmark, Camera, Clapperboard, Heart, Home, LogOut, MessageCircle, PlusSquare, Search, Settings, Shield, UserRound, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../App';
-import type { Post } from '../types';
+import type { Post, UserSummary } from '../types';
+import { Avatar } from './Avatar';
 import { Composer } from './Composer';
-import { api } from '../api';
+import { api, getWsUrl } from '../api';
+
+type RealtimeToast = {
+  id: number;
+  message: string;
+  post_id?: string | null;
+  actor?: UserSummary | null;
+};
 
 const nav = [
   ['/', Home, 'Trang chủ'], ['/shorts', Clapperboard, 'Shorts'], ['/search', Search, 'Khám phá'], ['/messages', MessageCircle, 'Tin nhắn'], ['/activity', Heart, 'Thông báo'],
@@ -18,6 +26,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [createKind, setCreateKind] = useState<'post' | 'short'>('post');
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [unreadMessages, setUnreadMessages] = useState(0);
+  const [toast, setToast] = useState<RealtimeToast | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   useEffect(() => {
     let active = true;
     const refreshNotifs = () => api<{ unread_count: number }>('/notifications?limit=1').then((result) => {
@@ -38,6 +48,55 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       window.removeEventListener('kma:messages-changed', refreshMsgs);
     };
   }, [location.pathname]);
+  useEffect(() => {
+    if (!user?.id) return;
+    let closed = false;
+    let ws: WebSocket | null = null;
+    let retryTimer: number | null = null;
+    let attempt = 0;
+
+    const connect = () => {
+      const token = localStorage.getItem('access_token');
+      if (!token || closed) return;
+      ws = new WebSocket(`${getWsUrl('/ws/chat')}?token=${encodeURIComponent(token)}`);
+      ws.onopen = () => { attempt = 0; };
+      ws.onmessage = (event) => {
+        try {
+          const payload = JSON.parse(event.data);
+          if (payload.type === 'notification.created') {
+            setUnreadNotifications((c) => c + 1);
+            window.dispatchEvent(new CustomEvent('kma:notification-received', { detail: payload }));
+            setToast({
+              id: Date.now(),
+              message: payload.message || 'Bạn có thông báo mới',
+              post_id: payload.post_id,
+              actor: payload.actor,
+            });
+            if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+            toastTimerRef.current = window.setTimeout(() => setToast(null), 4500);
+          } else if (payload.type === 'message.created' || payload.type === 'conversation.read') {
+            window.dispatchEvent(new Event('kma:messages-changed'));
+          }
+        } catch {
+          // ignore malformed WS payload
+        }
+      };
+      ws.onclose = () => {
+        if (closed) return;
+        const delay = Math.min(10000, 1000 * Math.pow(2, attempt));
+        attempt += 1;
+        retryTimer = window.setTimeout(connect, delay);
+      };
+    };
+
+    connect();
+    return () => {
+      closed = true;
+      if (retryTimer) window.clearTimeout(retryTimer);
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      if (ws) ws.close();
+    };
+  }, [user?.id]);
   useEffect(() => {
     if (!createOpen) return;
     const close = (event: KeyboardEvent) => event.key === 'Escape' && setCreateOpen(false);
@@ -107,6 +166,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <NavLink to="/activity" aria-label="Thông báo"><Heart />{unreadNotifications > 0 && <b className="nav-badge mobile-badge">{unreadNotifications > 99 ? '99+' : unreadNotifications}</b>}</NavLink>
         <NavLink to={`/${user?.username}`} aria-label="Trang cá nhân"><UserRound /></NavLink>
       </nav>
+      {toast && (
+        <div className="realtime-toast" role="status" aria-live="polite">
+          <button
+            type="button"
+            className="realtime-toast-body"
+            onClick={() => {
+              const target = toast.post_id ? `/posts/${toast.post_id}` : '/activity';
+              setToast(null);
+              navigate(target);
+            }}
+          >
+            {toast.actor ? <Avatar user={toast.actor} size={32} /> : <Heart size={18} />}
+            <span>{toast.message}</span>
+          </button>
+          <button type="button" className="icon-btn" onClick={() => setToast(null)} aria-label="Đóng thông báo">
+            <X size={16} />
+          </button>
+        </div>
+      )}
       {createOpen && (
         <div className="create-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setCreateOpen(false)}>
           <section className="create-dialog" role="dialog" aria-modal="true" aria-labelledby="create-title">

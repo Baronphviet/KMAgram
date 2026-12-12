@@ -1,4 +1,4 @@
-import { Check, Search, UserPlus } from 'lucide-react';
+import { Check, Clapperboard, Copy, Heart, MessageCircle, Search, UserPlus, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
@@ -18,6 +18,7 @@ export function SearchPage() {
   const [posts, setPosts] = useState<Post[]>([]);
   const [suggestions, setSuggestions] = useState<User[]>([]);
   const [featuredPosts, setFeaturedPosts] = useState<Post[]>([]);
+  const [selectedPost, setSelectedPost] = useState<Post | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [followingBusy, setFollowingBusy] = useState<string[]>([]);
@@ -27,7 +28,7 @@ export function SearchPage() {
     setLoading(true); setError('');
     const [peopleResult, postsResult] = await Promise.allSettled([
       api<Page<User>>('/users/suggestions?limit=8'),
-      api<Page<Post>>('/posts?limit=8'),
+      api<Page<Post>>('/posts?limit=24'),
     ]);
     if (peopleResult.status === 'fulfilled') setSuggestions(peopleResult.value.items);
     if (postsResult.status === 'fulfilled') setFeaturedPosts(postsResult.value.items);
@@ -38,6 +39,13 @@ export function SearchPage() {
   }, []);
 
   useEffect(() => { loadExplore(); }, [loadExplore]);
+
+  useEffect(() => {
+    if (!selectedPost) return;
+    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && setSelectedPost(null);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedPost]);
 
   const search = async (event?: FormEvent, nextTab = tab, value = q) => {
     event?.preventDefault();
@@ -102,9 +110,67 @@ export function SearchPage() {
         <section className="discover-section"><div className="discover-section-heading"><div><p className="eyebrow">GẶP GỠ THÀNH VIÊN</p><h2>Người bạn có thể quan tâm</h2></div></div>
           {suggestions.length ? userRows(suggestions) : <Empty title="Bạn đã theo dõi mọi người rồi" text="Thử tìm kiếm để khám phá thêm thành viên." />}
         </section>
-        <section className="discover-section"><div className="discover-section-heading"><div><p className="eyebrow">NỘI DUNG CỘNG ĐỒNG</p><h2>Bài viết nổi bật</h2></div></div>
-          {featuredPosts.length ? <div className="post-list">{featuredPosts.map((post) => <PostCard key={post.id} initial={post} />)}</div> : <Empty title="Chưa có bài viết" text="Bài viết mới sẽ xuất hiện tại đây." />}
+        <section className="discover-section"><div className="discover-section-heading"><div><p className="eyebrow">NỘI DUNG CỘNG ĐỒNG</p><h2>Khám phá nổi bật</h2></div></div>
+          {featuredPosts.length ? (
+            <div className="explore-grid" aria-label="Lưới bài viết khám phá">
+              {featuredPosts.map((post) => {
+                const first = post.media[0];
+                const isVideo = first?.mime_type.startsWith('video/');
+                return (
+                  <button
+                    type="button"
+                    key={post.id}
+                    className={`explore-tile ${first ? '' : 'text-tile'}`}
+                    onClick={() => setSelectedPost(post)}
+                    aria-label={`Xem bài viết của ${post.author.username}`}
+                  >
+                    {isVideo ? (
+                      <video src={first.url} poster={first.thumbnail_url || undefined} muted playsInline preload="metadata" />
+                    ) : first ? (
+                      <img src={first.url} alt="" loading="lazy" />
+                    ) : (
+                      <span className="explore-text-snippet">{post.content}</span>
+                    )}
+                    {isVideo && (
+                      <span className="explore-tile-badge" aria-hidden="true">
+                        <Clapperboard size={15} />
+                      </span>
+                    )}
+                    {!isVideo && post.media.length > 1 && (
+                      <span className="explore-tile-badge" aria-hidden="true">
+                        <Copy size={14} />
+                      </span>
+                    )}
+                    <div className="explore-tile-overlay" aria-hidden="true">
+                      <span><Heart size={15} fill="currentColor" /> {post.likes_count}</span>
+                      <span><MessageCircle size={15} fill="currentColor" /> {post.replies_count}</span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <Empty title="Chưa có bài viết" text="Bài viết mới sẽ xuất hiện tại đây." />
+          )}
         </section>
       </div>}
+    {selectedPost && (
+      <div className="post-view-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setSelectedPost(null)}>
+        <div className="post-view-dialog" role="dialog" aria-modal="true" aria-label="Chi tiết bài viết">
+          <button className="post-view-close" onClick={() => setSelectedPost(null)} aria-label="Đóng"><X /></button>
+          <PostCard
+            initial={selectedPost}
+            onUpdate={(updated) => {
+              setFeaturedPosts((current) => current.map((item) => (item.id === updated.id ? updated : item)));
+              setSelectedPost(updated);
+            }}
+            onDelete={(id) => {
+              setFeaturedPosts((current) => current.filter((item) => item.id !== id));
+              setSelectedPost(null);
+            }}
+          />
+        </div>
+      </div>
+    )}
   </>;
 }

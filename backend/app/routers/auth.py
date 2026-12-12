@@ -7,8 +7,10 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
+from app.deps import get_current_user
 from app.models import PasswordResetToken, RefreshToken, User, UserStatus
 from app.schemas import (
+    ChangePasswordRequest,
     ForgotPasswordRequest,
     LoginRequest,
     Message,
@@ -138,3 +140,18 @@ def reset_password(data: ResetPasswordRequest, db: Session = Depends(get_db)):
     )
     db.commit()
     return Message(message="Password has been reset")
+
+
+@router.post("/change-password", response_model=Message)
+def change_password(
+    data: ChangePasswordRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not verify_password(data.current_password, user.password_hash):
+        raise HTTPException(status_code=400, detail="Mật khẩu hiện tại không đúng")
+    if data.current_password == data.new_password:
+        raise HTTPException(status_code=400, detail="Mật khẩu mới phải khác mật khẩu hiện tại")
+    user.password_hash = hash_password(data.new_password)
+    db.commit()
+    return Message(message="Đã đổi mật khẩu thành công")

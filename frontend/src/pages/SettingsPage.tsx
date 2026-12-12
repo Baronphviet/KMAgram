@@ -1,4 +1,4 @@
-import { Ban, Camera, ChevronRight, LoaderCircle, Moon, ShieldCheck, Trash2 } from 'lucide-react';
+import { Ban, Camera, ChevronRight, KeyRound, LoaderCircle, Moon, ShieldCheck, Trash2 } from 'lucide-react';
 import { FormEvent, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
@@ -21,6 +21,12 @@ export function SettingsPage() {
   const [blockedUsers, setBlockedUsers] = useState<User[]>([]);
   const [blockedLoading, setBlockedLoading] = useState(false);
   const [unblockingId, setUnblockingId] = useState('');
+  const [passwordOpen, setPasswordOpen] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordError, setPasswordError] = useState('');
   const avatarInput = useRef<HTMLInputElement>(null);
   if (!user) return null;
 
@@ -112,6 +118,41 @@ export function SettingsPage() {
     }
   };
 
+  const openPasswordDialog = () => {
+    setCurrentPassword('');
+    setNewPassword('');
+    setConfirmPassword('');
+    setPasswordError('');
+    setPasswordOpen(true);
+  };
+
+  const submitPassword = async (event: FormEvent) => {
+    event.preventDefault();
+    if (passwordBusy) return;
+    if (newPassword.length < 8) {
+      setPasswordError('Mật khẩu mới cần tối thiểu 8 ký tự.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError('Mật khẩu xác nhận không khớp.');
+      return;
+    }
+    setPasswordBusy(true);
+    setPasswordError('');
+    try {
+      await api('/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+      });
+      setPasswordOpen(false);
+      setNotice('Đã đổi mật khẩu thành công.');
+    } catch (reason) {
+      setPasswordError((reason as Error).message);
+    } finally {
+      setPasswordBusy(false);
+    }
+  };
+
   return <>
     <div className="page-header"><p className="eyebrow">TÀI KHOẢN CỦA BẠN</p><h1>Cài đặt</h1></div>
     <section className="settings-card surface"><form onSubmit={save}>
@@ -143,10 +184,59 @@ export function SettingsPage() {
     <section className="settings-links surface">
       <div className="settings-option"><Moon /><span><b>Giao diện</b><small>Chọn giao diện cho ứng dụng</small></span><select aria-label="Giao diện" value={theme} onChange={(event) => changeTheme(event.target.value)}><option value="dark">Tối</option><option value="light">Sáng</option><option value="system">Theo hệ thống</option></select></div>
       <div className="settings-option"><ShieldCheck /><span><b>Tài khoản riêng tư</b><small>{user.is_private ? 'Chỉ người theo dõi mới xem được bài viết' : 'Bài viết hiển thị công khai'}</small></span><button className={user.is_private ? 'toggle-switch active' : 'toggle-switch'} onClick={togglePrivacy} disabled={privacyBusy} role="switch" aria-checked={Boolean(user.is_private)} aria-label="Tài khoản riêng tư"><span /></button></div>
+      <button type="button" onClick={openPasswordDialog}><KeyRound /><span><b>Đổi mật khẩu</b><small>Cập nhật mật khẩu đăng nhập tài khoản</small></span><ChevronRight /></button>
       <button type="button" onClick={openBlockedDialog}><Ban /><span><b>Tài khoản đã chặn</b><small>Xem danh sách và bỏ chặn người dùng</small></span><ChevronRight /></button>
       <button className="danger" onClick={deactivate}><Trash2 /><span><b>Vô hiệu hóa tài khoản</b><small>Ẩn hồ sơ và nội dung của bạn</small></span><ChevronRight /></button>
     </section>
     {avatarFile && <AvatarCropDialog file={avatarFile} busy={avatarBusy} onCancel={() => setAvatarFile(null)} onSave={updateAvatar} />}
+    {passwordOpen && (
+      <Dialog title="Đổi mật khẩu" onClose={() => setPasswordOpen(false)} busy={passwordBusy}>
+        <form className="feature-form" onSubmit={submitPassword}>
+          <label>
+            Mật khẩu hiện tại
+            <input
+              type="password"
+              value={currentPassword}
+              onChange={(event) => setCurrentPassword(event.target.value)}
+              required
+              autoFocus
+              disabled={passwordBusy}
+            />
+          </label>
+          <label>
+            Mật khẩu mới (tối thiểu 8 ký tự)
+            <input
+              type="password"
+              value={newPassword}
+              onChange={(event) => setNewPassword(event.target.value)}
+              minLength={8}
+              required
+              disabled={passwordBusy}
+            />
+          </label>
+          <label>
+            Xác nhận mật khẩu mới
+            <input
+              type="password"
+              value={confirmPassword}
+              onChange={(event) => setConfirmPassword(event.target.value)}
+              minLength={8}
+              required
+              disabled={passwordBusy}
+            />
+          </label>
+          {passwordError && <p className="form-error" role="alert">{passwordError}</p>}
+          <footer>
+            <button type="button" className="secondary-btn" onClick={() => setPasswordOpen(false)} disabled={passwordBusy}>
+              Hủy
+            </button>
+            <button type="submit" className="primary-btn" disabled={passwordBusy}>
+              {passwordBusy ? 'Đang lưu...' : 'Cập nhật mật khẩu'}
+            </button>
+          </footer>
+        </form>
+      </Dialog>
+    )}
     {blockedOpen && (
       <Dialog title="Tài khoản đã chặn" onClose={() => setBlockedOpen(false)}>
         {blockedLoading ? (

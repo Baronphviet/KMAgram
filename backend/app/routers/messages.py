@@ -1,6 +1,5 @@
 import json
 import uuid
-from collections import defaultdict
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, status
@@ -10,39 +9,12 @@ from sqlalchemy.orm import Session, selectinload
 from app.database import SessionLocal, get_db
 from app.deps import get_current_user, pagination
 from app.models import Conversation, DirectMessage, User, UserStatus
+from app.realtime import manager
 from app.schemas import ConversationOut, DirectMessageCreate, DirectMessageOut, Message, UnreadCountOut
 from app.security import decode_token
 from app.services import is_blocked_between, user_summary
 
 router = APIRouter(tags=["Messages"])
-
-
-class ConnectionManager:
-    def __init__(self):
-        self.active: dict[uuid.UUID, set[WebSocket]] = defaultdict(set)
-
-    async def connect(self, user_id: uuid.UUID, websocket: WebSocket):
-        await websocket.accept()
-        self.active[user_id].add(websocket)
-
-    def disconnect(self, user_id: uuid.UUID, websocket: WebSocket):
-        sockets = self.active.get(user_id)
-        if not sockets:
-            return
-        sockets.discard(websocket)
-        if not sockets:
-            self.active.pop(user_id, None)
-
-    async def send_to_user(self, user_id: uuid.UUID, payload: dict):
-        sockets = list(self.active.get(user_id, ()))
-        for ws in sockets:
-            try:
-                await ws.send_json(payload)
-            except Exception:
-                self.disconnect(user_id, ws)
-
-
-manager = ConnectionManager()
 
 
 def _ordered_pair(u1: uuid.UUID, u2: uuid.UUID) -> tuple[uuid.UUID, uuid.UUID]:
