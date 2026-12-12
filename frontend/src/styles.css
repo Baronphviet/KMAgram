@@ -472,8 +472,14 @@ button:disabled { cursor:not-allowed; opacity:.5; }
 .auth-server-btn.primary { background:#0095f6; border-color:#0095f6; color:#fff; }
 .auth-server-hint { font-size:11px; color:#777; overflow-wrap:anywhere; }
 
+html, body {
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+
 @media (max-width:720px) {
   .topbar { height:calc(59px + env(safe-area-inset-top)); padding-top:env(safe-area-inset-top); }
   .bottom-nav { height:calc(60px + env(safe-area-inset-bottom)); padding-bottom:env(safe-area-inset-bottom); }
   .main-column { padding-bottom:calc(70px + env(safe-area-inset-bottom)); }
+  input, textarea, select { font-size:16px; }
 }

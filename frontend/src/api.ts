@@ -2,23 +2,31 @@ const DEFAULT_API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000/
 export const API_URL_STORAGE_KEY = 'kmagram_api_url';
 
 export function getDefaultApiUrl(): string {
+  if (typeof window !== 'undefined' && !window.electronAPI?.isDesktop) {
+    const host = window.location.hostname;
+    if (host && host !== 'localhost' && host !== '127.0.0.1') {
+      return '/api/v1';
+    }
+  }
   return DEFAULT_API_URL;
 }
 
 export function getApiUrl(): string {
+  const fallback = getDefaultApiUrl();
   try {
     const saved = localStorage.getItem(API_URL_STORAGE_KEY)?.trim().replace(/\/+$/, '');
-    return saved || DEFAULT_API_URL;
+    return saved || fallback;
   } catch {
-    return DEFAULT_API_URL;
+    return fallback;
   }
 }
 
 export function setApiUrl(url: string): string {
+  const fallback = getDefaultApiUrl();
   const normalized = url.trim().replace(/\/+$/, '');
-  if (!normalized || normalized === DEFAULT_API_URL) {
+  if (!normalized || normalized === fallback) {
     localStorage.removeItem(API_URL_STORAGE_KEY);
-    return DEFAULT_API_URL;
+    return fallback;
   }
   localStorage.setItem(API_URL_STORAGE_KEY, normalized);
   return normalized;

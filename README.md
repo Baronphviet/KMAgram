@@ -94,7 +94,19 @@ npm run dist:win    # Đóng gói bộ cài đặt Windows (.exe NSIS & Portable
 ```
 
 - **Build tự động Windows & Linux (GitHub Actions):** Workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) tự động build file `.exe` (Windows) và `.AppImage` (Linux) khi chạy thủ công từ tab **Actions** hoặc khi push tag `v*` (tự động tạo GitHub Release).
-- **Mobile (PWA):** Giao diện hỗ trợ PWA (`manifest.webmanifest` + safe-area cho tai thỏ/gesture bar) để cài đặt trực tiếp lên màn hình chính trên điện thoại qua trình duyệt. Khi test trên máy Windows khác hoặc điện thoại cùng mạng Wi-Fi LAN, cấu hình `THREADS_MEDIA_BASE_URL=http://<IP_LAN>:8000/uploads` cho backend và nhập `http://<IP_LAN>:8000/api/v1` ở mục **Cấu hình máy chủ**.
+- **Mobile (PWA):** Giao diện hỗ trợ PWA (`manifest.webmanifest`, `apple-touch-icon.png`, `sw.js` và safe-area cho tai thỏ/gesture bar) để cài đặt trực tiếp lên màn hình chính trên điện thoại qua trình duyệt.
+
+### Cài đặt PWA trên iPhone (Cloudflare Tunnel HTTPS)
+
+Để chạy bản PWA chuẩn HTTPS trên iPhone (cài được qua 4G/5G và kích hoạt đầy đủ Service Worker mà không cần máy Mac hay tài khoản Apple Developer):
+
+1. Khởi động kèm Cloudflare Quick Tunnel (đặt `THREADS_MEDIA_BASE_URL=/uploads` nếu cần nạp lại dữ liệu ảnh mẫu cho điện thoại):
+   ```bash
+   docker compose --profile tunnel up -d
+   docker compose logs tunnel | grep trycloudflare.com
+   ```
+2. Mở đường dẫn `https://<sub-domain>.trycloudflare.com` bằng **Safari trên iPhone** (giao diện tự động dùng same-origin `/api/v1` qua Vite proxy).
+3. Bấm nút **Chia sẻ (Share)** → **Thêm vào Màn hình chính (Add to Home Screen)** → **Thêm (Add)**.
 
 ## API chính
 

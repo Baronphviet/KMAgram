@@ -37,6 +37,7 @@ services:
     build: ./frontend
     environment:
       VITE_API_URL: ${VITE_API_URL:-http://localhost:8000/api/v1}
+      VITE_PROXY_TARGET: http://api:8000
     volumes:
       - ./frontend:/app
       - /app/node_modules
@@ -44,6 +45,13 @@ services:
       - "5173:5173"
     depends_on:
       - api
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    profiles: ["tunnel"]
+    command: tunnel --no-autoupdate --url http://web:5173
+    depends_on:
+      - web
 
 volumes:
   postgres_data:

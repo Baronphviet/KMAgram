@@ -63,9 +63,15 @@ async def upload_media(
     path = upload_dir / filename
     path.write_bytes(content)
 
+    media_url = (
+        f"{settings.media_base_url.rstrip('/')}/{filename}"
+        if settings.media_base_url.startswith("/")
+        else str(request.base_url).rstrip("/") + f"/uploads/{filename}"
+    )
+
     media = Media(
         owner_id=user.id,
-        url=str(request.base_url).rstrip("/") + f"/uploads/{filename}",
+        url=media_url,
         storage_path=str(path),
         mime_type=content_type,
         size_bytes=len(content),
