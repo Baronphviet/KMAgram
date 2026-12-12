@@ -130,6 +130,9 @@ class Reply(TimestampMixin, Base):
     id: Mapped[uuid.UUID] = uuid_pk()
     post_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("posts.id", ondelete="CASCADE"), index=True)
     author_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    parent_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("replies.id", ondelete="CASCADE"), index=True
+    )
     content: Mapped[str] = mapped_column(String(500))
 
     post: Mapped[Post] = relationship(back_populates="replies")
@@ -180,6 +183,7 @@ class Media(TimestampMixin, Base):
     storage_path: Mapped[str] = mapped_column(String(500))
     mime_type: Mapped[str] = mapped_column(String(100))
     size_bytes: Mapped[int] = mapped_column(Integer)
+    thumbnail_url: Mapped[str | None] = mapped_column(String(500))
     position: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     is_ai_generated: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
 
@@ -299,3 +303,30 @@ class FollowRequest(Base):
     target: Mapped[User] = relationship(foreign_keys=[target_id])
 
     __table_args__ = (Index("ix_follow_requests_target", "target_id"),)
+
+
+class ReplyLike(Base):
+    __tablename__ = "reply_likes"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    reply_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("replies.id", ondelete="CASCADE"), primary_key=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class UserBlock(Base):
+    __tablename__ = "user_blocks"
+
+    blocker_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    blocked_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    blocker: Mapped[User] = relationship(foreign_keys=[blocker_id])
+    blocked: Mapped[User] = relationship(foreign_keys=[blocked_id])
+
+    __table_args__ = (Index("ix_user_blocks_blocked", "blocked_id"),)

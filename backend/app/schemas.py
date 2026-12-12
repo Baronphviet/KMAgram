@@ -72,6 +72,7 @@ class UserPublic(UserSummary):
     reposts_count: int = 0
     is_following: bool = False
     has_pending_follow_request: bool = False
+    is_blocked_by_me: bool = False
     is_private: bool = False
 
 
@@ -92,6 +93,7 @@ class TokenPair(BaseModel):
 class MediaOut(ORMModel):
     id: uuid.UUID
     url: str
+    thumbnail_url: str | None = None
     mime_type: str
     size_bytes: int
     is_ai_generated: bool | None = None
@@ -134,13 +136,17 @@ class PostOut(ORMModel):
 
 class ReplyCreate(BaseModel):
     content: str = Field(min_length=1, max_length=500)
+    parent_id: uuid.UUID | None = None
 
 
 class ReplyOut(ORMModel):
     id: uuid.UUID
     post_id: uuid.UUID
+    parent_id: uuid.UUID | None = None
     content: str
     author: UserSummary
+    likes_count: int = 0
+    liked: bool = False
     created_at: datetime
     updated_at: datetime
 

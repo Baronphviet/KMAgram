@@ -70,7 +70,7 @@ export function StoryBar() {
     try {
       const formData = new FormData();
       formData.append('file', file);
-      const uploaded = await api<Media>('/media/upload', { method: 'POST', body: formData });
+      const uploaded = await api<Media>('/media', { method: 'POST', body: formData });
       await api<Story>('/stories', {
         method: 'POST',
         body: JSON.stringify({

@@ -5,12 +5,13 @@ export type User = {
   replies_count: number; reposts_count: number;
   is_following: boolean;
   has_pending_follow_request?: boolean;
+  is_blocked_by_me?: boolean;
   created_at: string; ai_assistant_enabled?: boolean;
   is_private?: boolean;
   has_google_api_key?: boolean;
 };
 
-export type Media = { id: string; url: string; mime_type: string; size_bytes: number; is_ai_generated?: boolean | null; created_at: string };
+export type Media = { id: string; url: string; thumbnail_url?: string | null; mime_type: string; size_bytes: number; is_ai_generated?: boolean | null; created_at: string };
 export type Post = {
   id: string; content: string; author: User; media: Media[]; created_at: string; updated_at: string;
   is_short: boolean;
@@ -18,7 +19,8 @@ export type Post = {
   liked: boolean; reposted: boolean; bookmarked: boolean;
 };
 export type Reply = {
-  id: string; post_id: string; content: string; author: User;
+  id: string; post_id: string; parent_id?: string | null; content: string; author: User;
+  likes_count?: number; liked?: boolean;
   created_at: string; updated_at: string;
 };
 export type ProfileReply = Reply & { post: Post };

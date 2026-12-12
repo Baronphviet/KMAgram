@@ -219,7 +219,7 @@ export function MessagesPage() {
     try {
       const formData = new FormData();
       formData.append('file', file);
-      const uploaded = await api<Media>('/media/upload', { method: 'POST', body: formData });
+      const uploaded = await api<Media>('/media', { method: 'POST', body: formData });
       const created = await api<DirectMessage>(`/messages/conversations/${conversationId}/messages`, {
         method: 'POST',
         body: JSON.stringify({ content: text.trim(), media_url: uploaded.url }),
@@ -346,7 +346,9 @@ export function MessagesPage() {
                       {!mine && <Avatar user={msg.sender} size={28} />}
                       <div className="message-bubble">
                         {msg.media_url && (
-                          <img src={msg.media_url} alt="Ảnh đính kèm" className="message-media" loading="lazy" />
+                          <a href={msg.media_url} target="_blank" rel="noreferrer" className="message-media-link">
+                            <img src={msg.media_url} alt="Ảnh đính kèm" className="message-media" loading="lazy" />
+                          </a>
                         )}
                         {msg.content && <p>{msg.content}</p>}
                         <small className="message-time">

@@ -1,9 +1,13 @@
+import io
 import mimetypes
 import os
+import shutil
+import subprocess
 import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
+from PIL import Image, ImageOps
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -78,21 +82,70 @@ async def upload_media(
     is_ai_generated = None
 
     suffix = ALLOWED_TYPES[content_type]
-    filename = f"{uuid.uuid4().hex}{suffix}"
+    if content_type in {"image/jpeg", "image/jpg", "image/png", "image/webp"}:
+        try:
+            with Image.open(io.BytesIO(content)) as img:
+                img = ImageOps.exif_transpose(img)
+                if max(img.size) > 1920:
+                    img.thumbnail((1920, 1920), Image.Resampling.LANCZOS)
+                has_alpha = img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info)
+                img = img.convert("RGBA" if has_alpha else "RGB")
+                out = io.BytesIO()
+                img.save(out, format="WEBP", quality=82, method=4)
+                content = out.getvalue()
+                content_type = "image/webp"
+                suffix = ".webp"
+        except Exception:
+            pass
+
+    stem = uuid.uuid4().hex
+    filename = f"{stem}{suffix}"
     upload_dir = Path(settings.upload_dir)
     upload_dir.mkdir(parents=True, exist_ok=True)
     path = upload_dir / filename
     path.write_bytes(content)
 
-    media_url = (
-        f"{settings.media_base_url.rstrip('/')}/{filename}"
-        if settings.media_base_url.startswith("/")
-        else str(request.base_url).rstrip("/") + f"/uploads/{filename}"
-    )
+    def _public_url(name: str) -> str:
+        return (
+            f"{settings.media_base_url.rstrip('/')}/{name}"
+            if settings.media_base_url.startswith("/")
+            else str(request.base_url).rstrip("/") + f"/uploads/{name}"
+        )
+
+    media_url = _public_url(filename)
+    thumbnail_url: str | None = None
+    if content_type.startswith("video/") and shutil.which("ffmpeg"):
+        thumb_name = f"{stem}_thumb.jpg"
+        thumb_path = upload_dir / thumb_name
+        try:
+            subprocess.run(
+                [
+                    "ffmpeg",
+                    "-y",
+                    "-ss",
+                    "0.5",
+                    "-i",
+                    str(path),
+                    "-vf",
+                    "scale=720:-2",
+                    "-frames:v",
+                    "1",
+                    str(thumb_path),
+                ],
+                timeout=10,
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            if thumb_path.exists():
+                thumbnail_url = _public_url(thumb_name)
+        except Exception:
+            thumb_path.unlink(missing_ok=True)
 
     media = Media(
         owner_id=user.id,
         url=media_url,
+        thumbnail_url=thumbnail_url,
         storage_path=str(path),
         mime_type=content_type,
         size_bytes=len(content),

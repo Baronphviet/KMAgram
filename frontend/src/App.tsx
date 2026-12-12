@@ -14,6 +14,7 @@ import { ShortsPage } from './pages/ShortsPage';
 import { PostPage } from './pages/PostPage';
 import { DownloadPage } from './pages/DownloadPage';
 import { MessagesPage } from './pages/MessagesPage';
+import { TagPage } from './pages/TagPage';
 
 type AuthValue = { user: User | null; setUser: (user: User | null) => void; logout: () => Promise<void> };
 const AuthContext = createContext<AuthValue | null>(null);
@@ -71,6 +72,7 @@ export default function App() {
           <Route path="/saved" element={<FeedPage mode="saved" />} />
           <Route path="/shorts" element={<ShortsPage />} />
           <Route path="/search" element={<SearchPage />} />
+          <Route path="/tags/:tag" element={<TagPage />} />
           <Route path="/messages" element={<MessagesPage />} />
           <Route path="/messages/:conversationId" element={<MessagesPage />} />
           <Route path="/activity" element={<ActivityPage />} />

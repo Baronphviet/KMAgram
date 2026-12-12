@@ -9,7 +9,7 @@ from app.database import get_db
 from app.deps import get_current_user
 from app.models import Follow, Story, StoryView, User, UserRole, UserStatus
 from app.schemas import Message, StoryCreate, StoryGroupOut, StoryOut, StoryViewerOut
-from app.services import user_summary
+from app.services import blocked_ids_subquery, user_summary
 
 router = APIRouter(prefix="/stories", tags=["Stories"])
 
@@ -64,6 +64,7 @@ def story_feed(
 ):
     now = _utcnow()
     following_ids = select(Follow.following_id).where(Follow.follower_id == current.id)
+    blocked_ids = select(blocked_ids_subquery(current.id).c[0])
     stories = db.scalars(
         select(Story)
         .join(User, User.id == Story.author_id)
@@ -71,6 +72,7 @@ def story_feed(
         .where(
             Story.expires_at > now,
             User.status == UserStatus.ACTIVE,
+            Story.author_id.not_in(blocked_ids),
             (Story.author_id == current.id)
             | Story.author_id.in_(following_ids)
             | (~User.is_private),

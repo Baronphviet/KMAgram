@@ -12,7 +12,7 @@ from app.deps import get_current_user, pagination
 from app.models import Conversation, DirectMessage, User, UserStatus
 from app.schemas import ConversationOut, DirectMessageCreate, DirectMessageOut, Message, UnreadCountOut
 from app.security import decode_token
-from app.services import user_summary
+from app.services import is_blocked_between, user_summary
 
 router = APIRouter(tags=["Messages"])
 
@@ -153,6 +153,8 @@ def get_or_create_conversation(
     target = db.get(User, user_id)
     if not target or target.status != UserStatus.ACTIVE:
         raise HTTPException(status_code=404, detail="User not found")
+    if is_blocked_between(db, current.id, target.id):
+        raise HTTPException(status_code=403, detail="Không thể nhắn tin với người dùng đang bị chặn")
     user_a_id, user_b_id = _ordered_pair(current.id, target.id)
     conv = db.scalar(
         select(Conversation)
@@ -200,6 +202,9 @@ async def send_message(
     db: Session = Depends(get_db),
 ):
     conv = _get_conversation_or_404(db, conversation_id, current.id)
+    peer_id = conv.user_b_id if conv.user_a_id == current.id else conv.user_a_id
+    if is_blocked_between(db, current.id, peer_id):
+        raise HTTPException(status_code=403, detail="Không thể gửi tin nhắn do đang chặn hai chiều")
     now = datetime.now(UTC)
     msg = DirectMessage(
         conversation_id=conv.id,
@@ -231,6 +236,9 @@ async def mark_conversation_read(
     db: Session = Depends(get_db),
 ):
     conv = _get_conversation_or_404(db, conversation_id, current.id)
+    peer_id = conv.user_b_id if conv.user_a_id == current.id else conv.user_a_id
+    if is_blocked_between(db, current.id, peer_id):
+        raise HTTPException(status_code=403, detail="Không thể gửi tin nhắn do đang chặn hai chiều")
     now = datetime.now(UTC)
     result = db.execute(
         update(DirectMessage)

@@ -1,4 +1,4 @@
-import { Check, Grid3X3, Link as LinkIcon, MessageCircle, MoreHorizontal, Repeat2, Send, UserPlus, X } from 'lucide-react';
+import { Ban, Check, Grid3X3, Link as LinkIcon, MessageCircle, MoreHorizontal, Repeat2, Send, UserPlus, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
@@ -41,6 +41,7 @@ export function ProfilePage() {
   const [actionError, setActionError] = useState('');
   const [followingBusy, setFollowingBusy] = useState(false);
   const [chatBusy, setChatBusy] = useState(false);
+  const [blockBusy, setBlockBusy] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -116,6 +117,37 @@ export function ProfilePage() {
     }
   };
 
+  const toggleBlock = async () => {
+    if (!profile || blockBusy) return;
+    const blocking = !profile.is_blocked_by_me;
+    if (blocking && !window.confirm(`Chặn @${profile.username}? Hai bạn sẽ không thấy bài viết hay nhắn tin cho nhau.`)) {
+      return;
+    }
+    setBlockBusy(true);
+    setActionError('');
+    setMenu(false);
+    try {
+      await api(`/users/${profile.id}/block`, { method: blocking ? 'POST' : 'DELETE' });
+      setProfile({
+        ...profile,
+        is_blocked_by_me: blocking,
+        is_following: blocking ? false : profile.is_following,
+        has_pending_follow_request: blocking ? false : profile.has_pending_follow_request,
+      });
+      if (blocking) {
+        setPosts([]);
+        setReplies([]);
+        setMessage(`Đã chặn @${profile.username}.`);
+      } else {
+        setMessage(`Đã bỏ chặn @${profile.username}.`);
+      }
+    } catch (reason) {
+      setActionError((reason as Error).message);
+    } finally {
+      setBlockBusy(false);
+    }
+  };
+
   if (profileLoading) return <Loading />;
   if (!profile) return <ErrorState message={error || 'Không tìm thấy người dùng'} />;
 
@@ -130,17 +162,22 @@ export function ProfilePage() {
           <div className="profile-buttons">
             {me?.id === profile.id
               ? <Link className="secondary-btn" to="/settings">Chỉnh sửa trang cá nhân</Link>
-              : <>
-                  <button className={profile.is_following || profile.has_pending_follow_request ? 'secondary-btn' : 'primary-btn wide'} onClick={toggleFollow} disabled={followingBusy}>
-                    {profile.is_following ? 'Đang theo dõi' : profile.has_pending_follow_request ? 'Đã gửi yêu cầu' : <><UserPlus size={17} /> Theo dõi</>}
+              : profile.is_blocked_by_me
+                ? <button className="secondary-btn" onClick={toggleBlock} disabled={blockBusy}>
+                    <Ban size={15} /> {blockBusy ? 'Đang xử lý...' : 'Bỏ chặn'}
                   </button>
-                  <button className="secondary-btn" onClick={openChat} disabled={chatBusy}>
-                    <Send size={15} /> Nhắn tin
-                  </button>
-                </>}
+                : <>
+                    <button className={profile.is_following || profile.has_pending_follow_request ? 'secondary-btn' : 'primary-btn wide'} onClick={toggleFollow} disabled={followingBusy}>
+                      {profile.is_following ? 'Đang theo dõi' : profile.has_pending_follow_request ? 'Đã gửi yêu cầu' : <><UserPlus size={17} /> Theo dõi</>}
+                    </button>
+                    <button className="secondary-btn" onClick={openChat} disabled={chatBusy}>
+                      <Send size={15} /> Nhắn tin
+                    </button>
+                  </>}
             <div className="profile-options"><button className="secondary-btn square" aria-label="Tùy chọn trang cá nhân" aria-expanded={menu} onClick={() => setMenu(!menu)}><MoreHorizontal /></button>
               {menu && <div className="dropdown">
                 <button onClick={() => { navigator.clipboard.writeText(`${window.location.origin}/${profile.username}`).then(() => setMessage('Đã sao chép liên kết trang cá nhân.')).catch(() => setActionError('Không thể sao chép liên kết.')); setMenu(false); }}>Sao chép liên kết</button>
+                {me?.id !== profile.id && <button className={profile.is_blocked_by_me ? '' : 'danger'} onClick={toggleBlock}>{profile.is_blocked_by_me ? 'Bỏ chặn người dùng' : 'Chặn người dùng'}</button>}
                 {me?.id !== profile.id && <button onClick={() => { setReporting(true); setMenu(false); }}>Báo cáo người dùng</button>}
                 {me?.role === 'admin' && me.id !== profile.id && <button onClick={() => { setModerating(true); setMenu(false); }}>Kiểm duyệt tài khoản</button>}
               </div>}
@@ -165,7 +202,9 @@ export function ProfilePage() {
         <button className={tab === 'reposts' ? 'active' : ''} onClick={() => setTab('reposts')} role="tab" aria-selected={tab === 'reposts'}><Repeat2 /> ĐĂNG LẠI</button>
       </div>
     </section>
-    {contentLoading ? <Loading /> : error ? <ErrorState message={error} /> : !hasItems ? (
+    {profile.is_blocked_by_me ? (
+      <Empty title={`Bạn đã chặn @${profile.username}`} text="Bỏ chặn tài khoản này để xem lại bài viết và nhắn tin." />
+    ) : contentLoading ? <Loading /> : error ? <ErrorState message={error} /> : !hasItems ? (
       <Empty title={emptyCopy[tab].title} text={emptyCopy[tab].text} />
     ) : tab === 'replies' ? (
       <div className="profile-reply-list">{replies.map((reply) => <ProfileReplyCard key={reply.id} reply={reply} />)}</div>

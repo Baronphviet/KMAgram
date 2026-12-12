@@ -1,10 +1,12 @@
-import { Camera, ChevronRight, LoaderCircle, Moon, ShieldCheck, Trash2 } from 'lucide-react';
+import { Ban, Camera, ChevronRight, LoaderCircle, Moon, ShieldCheck, Trash2 } from 'lucide-react';
 import { FormEvent, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../App';
 import { Avatar } from '../components/Avatar';
 import { AvatarCropDialog } from '../components/AvatarCropDialog';
-import type { Media, User } from '../types';
+import { Dialog } from '../components/Dialog';
+import type { Media, Page, User } from '../types';
 
 export function SettingsPage() {
   const { user, setUser, logout } = useAuth();
@@ -15,6 +17,10 @@ export function SettingsPage() {
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'dark');
   const [privacyBusy, setPrivacyBusy] = useState(false);
+  const [blockedOpen, setBlockedOpen] = useState(false);
+  const [blockedUsers, setBlockedUsers] = useState<User[]>([]);
+  const [blockedLoading, setBlockedLoading] = useState(false);
+  const [unblockingId, setUnblockingId] = useState('');
   const avatarInput = useRef<HTMLInputElement>(null);
   if (!user) return null;
 
@@ -80,6 +86,32 @@ export function SettingsPage() {
     await api('/users/me', { method: 'DELETE' }); logout();
   };
 
+  const openBlockedDialog = async () => {
+    setBlockedOpen(true);
+    setBlockedLoading(true);
+    try {
+      const data = await api<Page<User>>('/users/me/blocked?limit=100');
+      setBlockedUsers(data.items);
+    } catch (reason) {
+      setNotice((reason as Error).message);
+    } finally {
+      setBlockedLoading(false);
+    }
+  };
+
+  const unblock = async (targetId: string) => {
+    if (unblockingId) return;
+    setUnblockingId(targetId);
+    try {
+      await api(`/users/${targetId}/block`, { method: 'DELETE' });
+      setBlockedUsers((prev) => prev.filter((item) => item.id !== targetId));
+    } catch (reason) {
+      setNotice((reason as Error).message);
+    } finally {
+      setUnblockingId('');
+    }
+  };
+
   return <>
     <div className="page-header"><p className="eyebrow">TÀI KHOẢN CỦA BẠN</p><h1>Cài đặt</h1></div>
     <section className="settings-card surface"><form onSubmit={save}>
@@ -111,8 +143,40 @@ export function SettingsPage() {
     <section className="settings-links surface">
       <div className="settings-option"><Moon /><span><b>Giao diện</b><small>Chọn giao diện cho ứng dụng</small></span><select aria-label="Giao diện" value={theme} onChange={(event) => changeTheme(event.target.value)}><option value="dark">Tối</option><option value="light">Sáng</option><option value="system">Theo hệ thống</option></select></div>
       <div className="settings-option"><ShieldCheck /><span><b>Tài khoản riêng tư</b><small>{user.is_private ? 'Chỉ người theo dõi mới xem được bài viết' : 'Bài viết hiển thị công khai'}</small></span><button className={user.is_private ? 'toggle-switch active' : 'toggle-switch'} onClick={togglePrivacy} disabled={privacyBusy} role="switch" aria-checked={Boolean(user.is_private)} aria-label="Tài khoản riêng tư"><span /></button></div>
+      <button type="button" onClick={openBlockedDialog}><Ban /><span><b>Tài khoản đã chặn</b><small>Xem danh sách và bỏ chặn người dùng</small></span><ChevronRight /></button>
       <button className="danger" onClick={deactivate}><Trash2 /><span><b>Vô hiệu hóa tài khoản</b><small>Ẩn hồ sơ và nội dung của bạn</small></span><ChevronRight /></button>
     </section>
     {avatarFile && <AvatarCropDialog file={avatarFile} busy={avatarBusy} onCancel={() => setAvatarFile(null)} onSave={updateAvatar} />}
+    {blockedOpen && (
+      <Dialog title="Tài khoản đã chặn" onClose={() => setBlockedOpen(false)}>
+        {blockedLoading ? (
+          <div className="replies-loading"><LoaderCircle className="spin" /> Đang tải danh sách...</div>
+        ) : blockedUsers.length === 0 ? (
+          <p className="story-viewers-empty">Bạn chưa chặn tài khoản nào.</p>
+        ) : (
+          <div className="blocked-list">
+            {blockedUsers.map((person) => (
+              <div key={person.id} className="blocked-row">
+                <Link to={`/${person.username}`} className="follow-request-user" onClick={() => setBlockedOpen(false)}>
+                  <Avatar user={person} size={40} />
+                  <div>
+                    <b>{person.display_name}</b>
+                    <small>@{person.username}</small>
+                  </div>
+                </Link>
+                <button
+                  type="button"
+                  className="secondary-btn"
+                  disabled={unblockingId === person.id}
+                  onClick={() => unblock(person.id)}
+                >
+                  {unblockingId === person.id ? 'Đang xử lý...' : 'Bỏ chặn'}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </Dialog>
+    )}
   </>;
 }

@@ -3371,3 +3371,136 @@
     max-width: 86%;
   }
 }
+
+/* ==========================================================================
+   Phase 2 (P1): RichText (#Hashtag & @Mention), Double-Tap Heart Burst,
+   Nested Replies & Likes, and Blocked Users List
+   ========================================================================== */
+
+.rich-tag,
+.rich-mention {
+  color: var(--primary);
+  font-weight: 500;
+}
+
+.rich-tag:hover,
+.rich-mention:hover {
+  text-decoration: underline;
+}
+
+.tag-page-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tag-page-count {
+  display: inline-block;
+  margin-top: 6px;
+}
+
+.feed-heart-burst {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #ffffff;
+  filter: drop-shadow(0 6px 20px rgba(0, 0, 0, 0.55));
+  pointer-events: none;
+  z-index: 4;
+}
+
+.message-media-link {
+  display: block;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.replying-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  margin-bottom: 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.replying-banner .icon-btn {
+  width: 28px;
+  height: 28px;
+}
+
+.reply-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.reply-children {
+  margin-left: 34px;
+  padding-left: 12px;
+  border-left: 2px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.reply-actions-bar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 4px;
+}
+
+.reply-actions-bar button {
+  appearance: none;
+  border: 0;
+  padding: 3px 4px;
+  background: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.reply-actions-bar button:hover {
+  color: var(--text);
+}
+
+.reply-actions-bar button.liked {
+  color: var(--like);
+}
+
+.blocked-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.blocked-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--line);
+}
+
+.blocked-row:last-child {
+  border-bottom: 0;
+}
+
+.blocked-row .secondary-btn {
+  min-height: 36px;
+  padding: 7px 12px;
+  font-size: 13px;
+  flex-shrink: 0;
+}

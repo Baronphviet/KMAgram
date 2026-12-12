@@ -6,9 +6,17 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
 from app.deps import get_current_user, get_optional_user, pagination
-from app.models import Follow, Media, NotificationType, Post, Reply, User
+from app.models import Follow, Media, NotificationType, Post, Reply, ReplyLike, User
 from app.schemas import Message, PostCreate, PostList, PostOut, PostUpdate, ReplyCreate, ReplyList, ReplyOut
-from app.services import get_post_or_404, notify, post_out, post_query
+from app.services import (
+    blocked_ids_subquery,
+    get_post_or_404,
+    notify,
+    notify_mentions,
+    post_out,
+    post_query,
+    reply_out,
+)
 
 router = APIRouter(prefix="/posts", tags=["Post / Thread"])
 
@@ -39,6 +47,7 @@ def create_post(data: PostCreate, user: User = Depends(get_current_user), db: Se
     follower_ids = db.scalars(select(Follow.follower_id).where(Follow.following_id == user.id)).all()
     for follower_id in follower_ids:
         notify(db, follower_id, user, NotificationType.POST, f"@{user.username} vừa đăng một bài viết", post.id)
+    notify_mentions(db, user, post.content, post.id, exclude_ids=set(follower_ids))
     db.commit()
     return post_out(db, get_post_or_404(db, post.id, user), user)
 
@@ -99,14 +108,37 @@ def create_reply(
     db: Session = Depends(get_db),
 ):
     post = get_post_or_404(db, post_id, user)
-    reply = Reply(post_id=post.id, author_id=user.id, content=data.content.strip())
+    parent_id: uuid.UUID | None = None
+    parent_author_id: uuid.UUID | None = None
+    if data.parent_id:
+        parent = db.scalar(select(Reply).where(Reply.id == data.parent_id, Reply.post_id == post_id))
+        if not parent:
+            raise HTTPException(status_code=404, detail="Parent reply not found")
+        parent_id = parent.parent_id or parent.id
+        parent_author_id = parent.author_id
+    reply = Reply(post_id=post.id, author_id=user.id, parent_id=parent_id, content=data.content.strip())
     db.add(reply)
-    notify(
-        db, post.author_id, user, NotificationType.REPLY, f"@{user.username} đã trả lời bài viết của bạn", post.id
-    )
+    notified_ids: set[uuid.UUID] = set()
+    if post.author_id != user.id:
+        notify(
+            db, post.author_id, user, NotificationType.REPLY, f"@{user.username} đã trả lời bài viết của bạn", post.id
+        )
+        notified_ids.add(post.author_id)
+    if parent_author_id and parent_author_id not in notified_ids and parent_author_id != user.id:
+        notify(
+            db,
+            parent_author_id,
+            user,
+            NotificationType.REPLY,
+            f"@{user.username} đã trả lời bình luận của bạn",
+            post.id,
+        )
+        notified_ids.add(parent_author_id)
+    notify_mentions(db, user, reply.content, post.id, exclude_ids=notified_ids)
     db.commit()
     db.refresh(reply)
-    return ReplyOut.model_validate(reply)
+    reply.author = user
+    return reply_out(db, reply, user)
 
 
 @router.get("/{post_id}/replies", response_model=ReplyList)
@@ -118,11 +150,13 @@ def get_replies(
 ):
     get_post_or_404(db, post_id, user)
     offset, limit = page
-    stmt = select(Reply).options(selectinload(Reply.author)).where(Reply.post_id == post_id)
-    total = db.scalar(select(func.count()).select_from(Reply).where(Reply.post_id == post_id)) or 0
+    blocked_ids = select(blocked_ids_subquery(user.id).c[0])
+    condition = (Reply.post_id == post_id, Reply.author_id.not_in(blocked_ids))
+    stmt = select(Reply).options(selectinload(Reply.author)).where(*condition)
+    total = db.scalar(select(func.count()).select_from(Reply).where(*condition)) or 0
     items = db.scalars(stmt.order_by(Reply.created_at).offset(offset).limit(limit)).all()
     return ReplyList(
-        items=[ReplyOut.model_validate(r) for r in items], total=total, offset=offset, limit=limit
+        items=[reply_out(db, r, user) for r in items], total=total, offset=offset, limit=limit
     )
 
 
@@ -146,7 +180,7 @@ def update_reply(
     reply.content = data.content.strip()
     db.commit()
     db.refresh(reply)
-    return ReplyOut.model_validate(reply)
+    return reply_out(db, reply, user)
 
 
 @router.delete("/{post_id}/replies/{reply_id}", response_model=Message)
@@ -164,3 +198,43 @@ def delete_reply(
     db.delete(reply)
     db.commit()
     return Message(message="Reply deleted")
+
+
+@router.post("/{post_id}/replies/{reply_id}/likes", response_model=Message, status_code=201)
+def like_reply(
+    post_id: uuid.UUID,
+    reply_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    get_post_or_404(db, post_id, user)
+    reply = db.scalar(select(Reply).where(Reply.id == reply_id, Reply.post_id == post_id))
+    if not reply:
+        raise HTTPException(status_code=404, detail="Reply not found")
+    if not db.get(ReplyLike, {"user_id": user.id, "reply_id": reply_id}):
+        db.add(ReplyLike(user_id=user.id, reply_id=reply_id))
+        if reply.author_id != user.id:
+            notify(
+                db,
+                reply.author_id,
+                user,
+                NotificationType.LIKE,
+                f"@{user.username} đã thích bình luận của bạn",
+                post_id=post_id,
+            )
+        db.commit()
+    return Message(message="Liked")
+
+
+@router.delete("/{post_id}/replies/{reply_id}/likes", response_model=Message)
+def unlike_reply(
+    post_id: uuid.UUID,
+    reply_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    existing = db.get(ReplyLike, {"user_id": user.id, "reply_id": reply_id})
+    if existing:
+        db.delete(existing)
+        db.commit()
+    return Message(message="Unliked")

@@ -5,8 +5,8 @@ from sqlalchemy.orm import Session, selectinload
 from app.database import get_db
 from app.deps import get_current_user, pagination
 from app.models import Follow, Post, Reply, Repost, User, UserStatus
-from app.schemas import PostList, ProfileReplyList, ProfileReplyOut, ReplyOut
-from app.services import post_out, post_query
+from app.schemas import PostList, ProfileReplyList, ProfileReplyOut
+from app.services import is_blocked_between, post_out, post_query, reply_out
 
 router = APIRouter(prefix="/feed", tags=["Feed"])
 
@@ -70,7 +70,9 @@ def user_posts(
     db: Session = Depends(get_db),
 ):
     target = active_user_by_username(db, username)
-    if target.is_private and target.id != user.id and not db.get(Follow, {"follower_id": user.id, "following_id": target.id}):
+    if is_blocked_between(db, user.id, target.id) or (
+        target.is_private and target.id != user.id and not db.get(Follow, {"follower_id": user.id, "following_id": target.id})
+    ):
         return PostList(items=[], total=0, offset=page[0], limit=page[1])
     return feed_response(
         db, post_query(user).where(Post.author_id == target.id), [Post.author_id == target.id], user, page
@@ -85,7 +87,9 @@ def user_replies(
     db: Session = Depends(get_db),
 ):
     target = active_user_by_username(db, username)
-    if target.is_private and target.id != user.id and not db.get(Follow, {"follower_id": user.id, "following_id": target.id}):
+    if is_blocked_between(db, user.id, target.id) or (
+        target.is_private and target.id != user.id and not db.get(Follow, {"follower_id": user.id, "following_id": target.id})
+    ):
         offset, limit = page
         return ProfileReplyList(items=[], total=0, offset=offset, limit=limit)
     offset, limit = page
@@ -109,7 +113,7 @@ def user_replies(
     replies = db.scalars(stmt).unique().all()
     items = [
         ProfileReplyOut(
-            **ReplyOut.model_validate(reply).model_dump(),
+            **reply_out(db, reply, user).model_dump(),
             post=post_out(db, reply.post, user),
         )
         for reply in replies
@@ -125,7 +129,9 @@ def user_reposts(
     db: Session = Depends(get_db),
 ):
     target = active_user_by_username(db, username)
-    if target.is_private and target.id != user.id and not db.get(Follow, {"follower_id": user.id, "following_id": target.id}):
+    if is_blocked_between(db, user.id, target.id) or (
+        target.is_private and target.id != user.id and not db.get(Follow, {"follower_id": user.id, "following_id": target.id})
+    ):
         offset, limit = page
         return PostList(items=[], total=0, offset=offset, limit=limit)
     offset, limit = page

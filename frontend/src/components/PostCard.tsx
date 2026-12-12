@@ -14,6 +14,7 @@ import { UserListDialog } from './UserListDialog';
 import { ReportDialog } from './ReportDialog';
 import { ModerationActions } from './ModerationActions';
 import { MediaDetailsDialog } from './MediaDetailsDialog';
+import { RichText } from './RichText';
 
 export function PostCard({ initial, onDelete, onUpdate }: { initial: Post; onDelete?: (id: string) => void; onUpdate?: (post: Post) => void }) {
   const [post, setPost] = useState(initial);
@@ -31,8 +32,14 @@ export function PostCard({ initial, onDelete, onUpdate }: { initial: Post; onDel
   const [removed, setRemoved] = useState(false);
   const [mediaDetails, setMediaDetails] = useState(false);
   const [activeSlide, setActiveSlide] = useState(0);
+  const [heartBurst, setHeartBurst] = useState(false);
   const mediaGridRef = useRef<HTMLDivElement>(null);
+  const lastMediaTapRef = useRef(0);
+  const burstTimerRef = useRef<number | null>(null);
   useEffect(() => { setPost(initial); }, [initial]);
+  useEffect(() => () => {
+    if (burstTimerRef.current) window.clearTimeout(burstTimerRef.current);
+  }, []);
 
   const scrollSlide = (direction: -1 | 1) => {
     const grid = mediaGridRef.current;
@@ -55,6 +62,7 @@ export function PostCard({ initial, onDelete, onUpdate }: { initial: Post; onDel
   };
 
   const toggle = async (kind: 'likes' | 'reposts' | 'bookmarks', active: boolean) => {
+    const previous = post;
     setPost((current) => ({
       ...current,
       [kind === 'likes' ? 'liked' : kind === 'reposts' ? 'reposted' : 'bookmarked']: !active,
@@ -62,7 +70,30 @@ export function PostCard({ initial, onDelete, onUpdate }: { initial: Post; onDel
       ...(kind === 'reposts' ? { reposts_count: current.reposts_count + (active ? -1 : 1) } : {}),
     }));
     try { await api(`/posts/${post.id}/${kind}`, { method: active ? 'DELETE' : 'POST' }); }
-    catch { setPost(post); }
+    catch { setPost(previous); }
+  };
+
+  const triggerHeartBurst = () => {
+    setHeartBurst(false);
+    queueMicrotask(() => setHeartBurst(true));
+    if (burstTimerRef.current) window.clearTimeout(burstTimerRef.current);
+    burstTimerRef.current = window.setTimeout(() => setHeartBurst(false), 700);
+    if (!post.liked) toggle('likes', false);
+  };
+
+  const handleMediaDoubleClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if ((event.target as HTMLElement).closest('button')) return;
+    triggerHeartBurst();
+  };
+
+  const handleImageTouchEnd = () => {
+    const now = Date.now();
+    if (now - lastMediaTapRef.current < 280) {
+      lastMediaTapRef.current = 0;
+      triggerHeartBurst();
+    } else {
+      lastMediaTapRef.current = now;
+    }
   };
 
   const deletePost = async () => {
@@ -107,7 +138,7 @@ export function PostCard({ initial, onDelete, onUpdate }: { initial: Post; onDel
           </div>
         </header>
         {post.media.length > 0 && (
-          <div className="post-media-wrap">
+          <div className="post-media-wrap" onDoubleClick={handleMediaDoubleClick}>
             <div
               ref={mediaGridRef}
               className={`post-media-grid ${post.media.length === 1 ? 'single' : ''}`}
@@ -121,11 +152,16 @@ export function PostCard({ initial, onDelete, onUpdate }: { initial: Post; onDel
               {post.media.map((media) => media.mime_type.startsWith('video/') ? (
                 <FeedVideo key={media.id} src={media.url} label={`Video của ${post.author.display_name}`} />
               ) : (
-                <div key={media.id} className="post-image-frame">
+                <div key={media.id} className="post-image-frame" onTouchEnd={handleImageTouchEnd}>
                   <img className="post-media" src={media.url} alt={`Bài viết của ${post.author.display_name}`} loading="lazy" />
                 </div>
               ))}
             </div>
+            {heartBurst && (
+              <span className="heart-burst feed-heart-burst" aria-hidden="true">
+                <Heart fill="currentColor" size={68} />
+              </span>
+            )}
             {post.media.length > 1 && (
               <>
                 <span className="carousel-badge" aria-live="polite">{activeSlide + 1} / {post.media.length}</span>
@@ -174,7 +210,7 @@ export function PostCard({ initial, onDelete, onUpdate }: { initial: Post; onDel
         </div>
         {error && !editing && <p className="form-error action-feedback" role="alert">{error}</p>}
         {message && <p className="form-success action-feedback" role="status">{message}</p>}
-        {post.content && <p className="post-content"><Link to={`/${post.author.username}`}>{post.author.username}</Link> {post.content}</p>}
+        {post.content && <p className="post-content"><Link to={`/${post.author.username}`}>{post.author.username}</Link> <RichText text={post.content} /></p>}
         {post.replies_count > 0 && !repliesOpen && (
           <button className="conversation-trigger" onClick={() => setRepliesOpen(true)}>
             Xem {post.replies_count} bình luận
