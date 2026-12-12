@@ -1,0 +1,22 @@
+{
+  "name": "KMAgram",
+  "short_name": "KMAgram",
+  "description": "Chia sẻ khoảnh khắc và kết nối cộng đồng KMA.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0c1014",
+  "theme_color": "#0c1014",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

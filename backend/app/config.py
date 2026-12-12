@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     access_token_minutes: int = 15
     refresh_token_days: int = 30
     frontend_url: str = "http://localhost:5173"
+    cors_origins: str = "http://localhost:5173,kmagram://app,capacitor://localhost,https://localhost,http://localhost"
     debug: bool = False
     upload_dir: str = "uploads"
     media_base_url: str = "http://localhost:8000/uploads"
@@ -32,6 +33,16 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=("../.env", ".env"), env_prefix="THREADS_", extra="ignore"
     )
+
+    @property
+    def allowed_origins(self) -> list[str]:
+        raw = [self.frontend_url, "kmagram://app", *self.cors_origins.split(",")]
+        seen: list[str] = []
+        for item in raw:
+            origin = item.strip()
+            if origin and origin not in seen:
+                seen.append(origin)
+        return seen
 
 
 @lru_cache

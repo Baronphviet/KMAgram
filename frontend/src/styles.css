@@ -460,3 +460,20 @@ button:disabled { cursor:not-allowed; opacity:.5; }
   .admin-target .feature-form { grid-template-columns:1fr; }
   .feed-tabs a { font-size:12px; padding-inline:10px; }
 }
+
+.auth-server-wrap { margin-top:14px; padding-top:12px; border-top:1px solid #222; display:flex; flex-direction:column; align-items:center; gap:10px; }
+.auth-server-toggle { display:inline-flex; align-items:center; gap:6px; border:0; background:none; color:#888; font-size:12px; cursor:pointer; padding:4px 8px; border-radius:8px; }
+.auth-server-toggle:hover { color:#eee; background:#1a1a1a; }
+.auth-server-config { width:100%; display:flex; flex-direction:column; gap:8px; text-align:left; }
+.auth-server-config label { font-size:11px; color:#999; }
+.auth-server-row { display:flex; gap:6px; align-items:center; }
+.auth-server-row input { flex:1; min-width:0; padding:9px 11px; font-size:12px; }
+.auth-server-btn { border:1px solid #2b2b2b; background:#1c1c1c; color:#eee; border-radius:8px; padding:9px 11px; font-size:12px; font-weight:600; cursor:pointer; white-space:nowrap; }
+.auth-server-btn.primary { background:#0095f6; border-color:#0095f6; color:#fff; }
+.auth-server-hint { font-size:11px; color:#777; overflow-wrap:anywhere; }
+
+@media (max-width:720px) {
+  .topbar { height:calc(59px + env(safe-area-inset-top)); padding-top:env(safe-area-inset-top); }
+  .bottom-nav { height:calc(60px + env(safe-area-inset-bottom)); padding-bottom:env(safe-area-inset-bottom); }
+  .main-column { padding-bottom:calc(70px + env(safe-area-inset-bottom)); }
+}

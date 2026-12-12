@@ -9,6 +9,8 @@ backend/uploads/*
 !backend/uploads/.gitkeep
 frontend/node_modules/
 frontend/dist/
+desktop/node_modules/
+desktop/release/
 .idea/
 .vscode/
 best_model.pth

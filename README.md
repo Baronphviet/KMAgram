@@ -79,6 +79,23 @@ npm run dev
 Khi chạy frontend ngoài Docker, chỉnh `VITE_API_URL` trong `.env` nếu API không ở
 `http://localhost:8000/api/v1`.
 
+## Desktop App (Electron) & Đa nền tảng
+
+Ứng dụng Desktop đóng gói giao diện React (`frontend/dist`) bằng Electron theo mô hình Client-Server
+(cần khởi động backend FastAPI qua Docker `docker compose up -d` hoặc trỏ tới máy chủ từ xa ngay tại nút **Cấu hình máy chủ** ở màn hình Đăng nhập hoặc trong **Cài đặt**):
+
+```bash
+cd desktop
+npm install
+npm run dev         # Chạy chế độ phát triển (Vite + Electron)
+npm start           # Build frontend và mở cửa sổ Electron từ bản build
+npm run dist:linux  # Đóng gói AppImage cho Linux vào desktop/release/
+npm run dist:win    # Đóng gói bộ cài đặt Windows (.exe NSIS & Portable) vào desktop/release/
+```
+
+- **Build tự động Windows & Linux (GitHub Actions):** Workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) tự động build file `.exe` (Windows) và `.AppImage` (Linux) khi chạy thủ công từ tab **Actions** hoặc khi push tag `v*` (tự động tạo GitHub Release).
+- **Mobile (PWA):** Giao diện hỗ trợ PWA (`manifest.webmanifest` + safe-area cho tai thỏ/gesture bar) để cài đặt trực tiếp lên màn hình chính trên điện thoại qua trình duyệt. Khi test trên máy Windows khác hoặc điện thoại cùng mạng Wi-Fi LAN, cấu hình `THREADS_MEDIA_BASE_URL=http://<IP_LAN>:8000/uploads` cho backend và nhập `http://<IP_LAN>:8000/api/v1` ở mục **Cấu hình máy chủ**.
+
 ## API chính
 
 Tất cả route nghiệp vụ dùng prefix `/api/v1`.

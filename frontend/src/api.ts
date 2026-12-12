@@ -1,4 +1,28 @@
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
+const DEFAULT_API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1').replace(/\/+$/, '');
+export const API_URL_STORAGE_KEY = 'kmagram_api_url';
+
+export function getDefaultApiUrl(): string {
+  return DEFAULT_API_URL;
+}
+
+export function getApiUrl(): string {
+  try {
+    const saved = localStorage.getItem(API_URL_STORAGE_KEY)?.trim().replace(/\/+$/, '');
+    return saved || DEFAULT_API_URL;
+  } catch {
+    return DEFAULT_API_URL;
+  }
+}
+
+export function setApiUrl(url: string): string {
+  const normalized = url.trim().replace(/\/+$/, '');
+  if (!normalized || normalized === DEFAULT_API_URL) {
+    localStorage.removeItem(API_URL_STORAGE_KEY);
+    return DEFAULT_API_URL;
+  }
+  localStorage.setItem(API_URL_STORAGE_KEY, normalized);
+  return normalized;
+}
 
 type Options = RequestInit & { auth?: boolean };
 let refreshInFlight: Promise<boolean> | null = null;
@@ -8,18 +32,19 @@ export async function api<T>(path: string, options: Options = {}): Promise<T> {
 }
 
 async function request<T>(path: string, options: Options, canRefresh: boolean): Promise<T> {
+  const baseUrl = getApiUrl();
   const headers = new Headers(options.headers);
   if (!(options.body instanceof FormData)) headers.set('Content-Type', 'application/json');
   if (options.auth !== false) {
     const token = localStorage.getItem('access_token');
     if (token) headers.set('Authorization', `Bearer ${token}`);
   }
-  const response = await fetch(`${API_URL}${path}`, { ...options, headers });
+  const response = await fetch(`${baseUrl}${path}`, { ...options, headers });
   if (response.status === 401 && options.auth !== false && !path.includes('/auth/refresh')) {
     if (canRefresh && localStorage.getItem('refresh_token')) {
       if (!refreshInFlight) {
         refreshInFlight = (async () => {
-          const refreshed = await fetch(`${API_URL}/auth/refresh`, {
+          const refreshed = await fetch(`${baseUrl}/auth/refresh`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ refresh_token: localStorage.getItem('refresh_token') }),
           });
