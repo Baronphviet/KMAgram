@@ -12,6 +12,7 @@ import { SettingsPage } from './pages/SettingsPage';
 import { AdminPage } from './pages/AdminPage';
 import { ShortsPage } from './pages/ShortsPage';
 import { PostPage } from './pages/PostPage';
+import { DownloadPage } from './pages/DownloadPage';
 
 type AuthValue = { user: User | null; setUser: (user: User | null) => void; logout: () => Promise<void> };
 const AuthContext = createContext<AuthValue | null>(null);
@@ -60,6 +61,7 @@ export default function App() {
         <Route path="/auth" element={user ? <Navigate to="/" replace /> : <AuthPage />} />
         <Route path="/forgot-password" element={user ? <Navigate to="/" replace /> : <AuthPage initialMode="forgot" />} />
         <Route path="/reset-password" element={user ? <Navigate to="/" replace /> : <AuthPage initialMode="reset" />} />
+        <Route path="/download" element={<DownloadPage />} />
         <Route element={<Protected />}>
           <Route path="/" element={<FeedPage mode="home" />} />
           <Route path="/following" element={<FeedPage mode="following" />} />

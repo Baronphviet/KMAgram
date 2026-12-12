@@ -1,6 +1,6 @@
-import { ArrowRight, Eye, EyeOff, LoaderCircle, Server } from 'lucide-react';
+import { ArrowRight, Download, Eye, EyeOff, LoaderCircle, Server } from 'lucide-react';
 import { FormEvent, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api, getApiUrl, getDefaultApiUrl, saveSession, setApiUrl } from '../api';
 import { useAuth } from '../App';
 import type { User } from '../types';
@@ -81,14 +81,19 @@ export function AuthPage({ initialMode = 'login' }: { initialMode?: AuthMode }) 
           <p className="auth-switch">{register ? 'Đã có tài khoản?' : 'Chưa có tài khoản?'} <button disabled={busy} onClick={() => changeMode(register ? 'login' : 'register')}>{register ? 'Đăng nhập' : 'Đăng ký ngay'}</button></p>
         </>}
         <div className="auth-server-wrap">
-          <button
-            type="button"
-            className="auth-server-toggle"
-            aria-expanded={serverConfigOpen}
-            onClick={() => { setServerConfigOpen((open) => !open); setServerSaved(''); }}
-          >
-            <Server size={14} /> Cấu hình máy chủ
-          </button>
+          <div className="auth-footer-links">
+            <Link to="/download" className="auth-server-toggle">
+              <Download size={14} /> Tải ứng dụng
+            </Link>
+            <button
+              type="button"
+              className="auth-server-toggle"
+              aria-expanded={serverConfigOpen}
+              onClick={() => { setServerConfigOpen((open) => !open); setServerSaved(''); }}
+            >
+              <Server size={14} /> Cấu hình máy chủ
+            </button>
+          </div>
           {serverConfigOpen && (
             <div className="auth-server-config">
               <label htmlFor="auth-server-url">Backend API URL</label>
