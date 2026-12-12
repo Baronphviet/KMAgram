@@ -38,7 +38,7 @@ export function DownloadPage() {
           <ul className="download-steps">
             <li>Tải tệp cài đặt <b>.exe</b> từ trang Releases hoặc Artifacts mới nhất.</li>
             <li>Mở tệp vừa tải để cài đặt hoặc chạy trực tiếp.</li>
-            <li>Đăng nhập hoặc bấm <b>Cấu hình máy chủ</b> nếu kết nối server riêng.</li>
+            <li>Đăng nhập hoặc đăng ký tài khoản để bắt đầu sử dụng.</li>
           </ul>
           <div className="download-card-actions">
             <a href={RELEASES_URL} target="_blank" rel="noreferrer" className="primary-btn">

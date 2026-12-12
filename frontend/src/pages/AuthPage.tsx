@@ -1,7 +1,7 @@
-import { ArrowRight, Download, Eye, EyeOff, LoaderCircle, Server } from 'lucide-react';
+import { ArrowRight, Download, Eye, EyeOff, LoaderCircle } from 'lucide-react';
 import { FormEvent, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { api, getApiUrl, getDefaultApiUrl, saveSession, setApiUrl } from '../api';
+import { api, saveSession } from '../api';
 import { useAuth } from '../App';
 import type { User } from '../types';
 
@@ -19,9 +19,6 @@ export function AuthPage({ initialMode = 'login' }: { initialMode?: AuthMode }) 
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [serverConfigOpen, setServerConfigOpen] = useState(false);
-  const [serverUrl, setServerUrl] = useState(() => getApiUrl());
-  const [serverSaved, setServerSaved] = useState('');
   const { setUser } = useAuth();
   const changeMode = (next: AuthMode) => { setMode(next); setError(''); setMessage(''); };
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -80,61 +77,13 @@ export function AuthPage({ initialMode = 'login' }: { initialMode?: AuthMode }) 
         </> : <>
           <p className="auth-switch">{register ? 'Đã có tài khoản?' : 'Chưa có tài khoản?'} <button disabled={busy} onClick={() => changeMode(register ? 'login' : 'register')}>{register ? 'Đăng nhập' : 'Đăng ký ngay'}</button></p>
         </>}
-        <div className="auth-server-wrap">
-          <div className="auth-footer-links">
-            <Link to="/download" className="auth-server-toggle">
+        {!window.electronAPI?.isDesktop && (
+          <div className="auth-download-wrap">
+            <Link to="/download" className="auth-download-link">
               <Download size={14} /> Tải ứng dụng
             </Link>
-            <button
-              type="button"
-              className="auth-server-toggle"
-              aria-expanded={serverConfigOpen}
-              onClick={() => { setServerConfigOpen((open) => !open); setServerSaved(''); }}
-            >
-              <Server size={14} /> Cấu hình máy chủ
-            </button>
           </div>
-          {serverConfigOpen && (
-            <div className="auth-server-config">
-              <label htmlFor="auth-server-url">Backend API URL</label>
-              <div className="auth-server-row">
-                <input
-                  id="auth-server-url"
-                  type="url"
-                  value={serverUrl}
-                  onChange={(event) => { setServerUrl(event.target.value); setServerSaved(''); }}
-                  placeholder={getDefaultApiUrl()}
-                />
-                <button
-                  type="button"
-                  className="auth-server-btn primary"
-                  disabled={!serverUrl.trim()}
-                  onClick={() => {
-                    const saved = setApiUrl(serverUrl);
-                    setServerUrl(saved);
-                    setServerSaved(`Đã lưu: ${saved}`);
-                  }}
-                >
-                  Lưu
-                </button>
-                <button
-                  type="button"
-                  className="auth-server-btn"
-                  onClick={() => {
-                    const reset = setApiUrl('');
-                    setServerUrl(reset);
-                    setServerSaved(`Mặc định: ${reset}`);
-                  }}
-                >
-                  Mặc định
-                </button>
-              </div>
-              <small className="auth-server-hint">
-                {serverSaved || `Đang dùng: ${getApiUrl()}`}
-              </small>
-            </div>
-          )}
-        </div>
+        )}
       </div></section>
     </main>
   );

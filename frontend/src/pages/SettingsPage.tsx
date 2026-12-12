@@ -1,6 +1,6 @@
-import { Camera, ChevronRight, LoaderCircle, Moon, Server, ShieldCheck, Trash2 } from 'lucide-react';
+import { Camera, ChevronRight, LoaderCircle, Moon, ShieldCheck, Trash2 } from 'lucide-react';
 import { FormEvent, useRef, useState } from 'react';
-import { api, getApiUrl, getDefaultApiUrl, setApiUrl } from '../api';
+import { api } from '../api';
 import { useAuth } from '../App';
 import { Avatar } from '../components/Avatar';
 import { AvatarCropDialog } from '../components/AvatarCropDialog';
@@ -15,7 +15,6 @@ export function SettingsPage() {
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'dark');
   const [privacyBusy, setPrivacyBusy] = useState(false);
-  const [serverUrl, setServerUrl] = useState(() => getApiUrl());
   const avatarInput = useRef<HTMLInputElement>(null);
   if (!user) return null;
 
@@ -108,48 +107,6 @@ export function SettingsPage() {
       </div>
       <button className="primary-btn save-btn" disabled={busy}>{busy && <LoaderCircle className="spin" />} Lưu thay đổi</button>
     </form></section>
-    {window.electronAPI?.isDesktop && (
-      <section className="api-key-card surface">
-        <div className="ai-setting-icon"><Server /></div>
-        <div className="api-key-content">
-          <b>Máy chủ Backend (Desktop)</b>
-          <small>Địa chỉ API FastAPI mà ứng dụng Desktop kết nối tới.</small>
-          <div className="api-key-form">
-            <input
-              type="url"
-              value={serverUrl}
-              onChange={(event) => setServerUrl(event.target.value)}
-              placeholder={getDefaultApiUrl()}
-              aria-label="Backend API URL"
-            />
-            <button
-              type="button"
-              className="primary-btn"
-              disabled={!serverUrl.trim()}
-              onClick={() => {
-                const saved = setApiUrl(serverUrl);
-                setServerUrl(saved);
-                setNotice(`Đã lưu địa chỉ máy chủ: ${saved}`);
-              }}
-            >
-              Lưu máy chủ
-            </button>
-            <button
-              type="button"
-              className="text-btn"
-              onClick={() => {
-                const reset = setApiUrl('');
-                setServerUrl(reset);
-                setNotice(`Đã khôi phục máy chủ mặc định: ${reset}`);
-              }}
-            >
-              Mặc định
-            </button>
-          </div>
-          <em>Mặc định: {getDefaultApiUrl()}.</em>
-        </div>
-      </section>
-    )}
     {notice && <p className="settings-notice settings-page-notice">{notice}</p>}
     <section className="settings-links surface">
       <div className="settings-option"><Moon /><span><b>Giao diện</b><small>Chọn giao diện cho ứng dụng</small></span><select aria-label="Giao diện" value={theme} onChange={(event) => changeTheme(event.target.value)}><option value="dark">Tối</option><option value="light">Sáng</option><option value="system">Theo hệ thống</option></select></div>
