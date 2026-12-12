@@ -39,6 +39,7 @@ export type UserSummary = {
   display_name: string;
   avatar_url?: string | null;
   is_verified: boolean;
+  role?: 'user' | 'admin';
 };
 
 export type Story = {

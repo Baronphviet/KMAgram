@@ -173,7 +173,12 @@ export function MessagesPage() {
       ? `/search/users?q=${encodeURIComponent(searchQuery.trim())}`
       : '/users/suggestions?limit=12';
     api<Page<User>>(endpoint)
-      .then((res) => active && setSearchUsers(res.items.filter((u) => u.id !== me?.id)))
+      .then((res) =>
+        active &&
+        setSearchUsers(
+          res.items.filter((u) => u.id !== me?.id && (me?.role === 'admin' || u.role !== 'admin')),
+        ),
+      )
       .catch(() => active && setSearchUsers([]))
       .finally(() => active && setSearching(false));
     return () => {
@@ -366,41 +371,47 @@ export function MessagesPage() {
               <div ref={threadEndRef} />
             </div>
 
-            <form className="thread-composer" onSubmit={sendText}>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                hidden
-                onChange={(event) => sendImage(event.target.files?.[0] || null)}
-              />
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={sending}
-                aria-label="Gửi hình ảnh"
-                title="Gửi hình ảnh"
-              >
-                <ImageIcon size={20} />
-              </button>
-              <input
-                type="text"
-                value={text}
-                onChange={(event) => setText(event.target.value)}
-                placeholder="Nhắn tin..."
-                maxLength={2000}
-                disabled={sending}
-              />
-              <button
-                type="submit"
-                className="primary-btn thread-send-btn"
-                disabled={sending || !text.trim()}
-                aria-label="Gửi tin nhắn"
-              >
-                <Send size={17} />
-              </button>
-            </form>
+            {activeConversation?.peer.role === 'admin' && me?.role !== 'admin' ? (
+              <div className="thread-readonly-notice" role="status">
+                Tài khoản quản trị viên chỉ gửi tin nhắn đi và không nhận tin nhắn phản hồi.
+              </div>
+            ) : (
+              <form className="thread-composer" onSubmit={sendText}>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  hidden
+                  onChange={(event) => sendImage(event.target.files?.[0] || null)}
+                />
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={sending}
+                  aria-label="Gửi hình ảnh"
+                  title="Gửi hình ảnh"
+                >
+                  <ImageIcon size={20} />
+                </button>
+                <input
+                  type="text"
+                  value={text}
+                  onChange={(event) => setText(event.target.value)}
+                  placeholder="Nhắn tin..."
+                  maxLength={2000}
+                  disabled={sending}
+                />
+                <button
+                  type="submit"
+                  className="primary-btn thread-send-btn"
+                  disabled={sending || !text.trim()}
+                  aria-label="Gửi tin nhắn"
+                >
+                  <Send size={17} />
+                </button>
+              </form>
+            )}
           </>
         )}
       </section>

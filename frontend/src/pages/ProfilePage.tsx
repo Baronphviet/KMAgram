@@ -1,4 +1,4 @@
-import { Ban, Check, Grid3X3, Link as LinkIcon, MessageCircle, MoreHorizontal, Repeat2, Send, UserPlus, X } from 'lucide-react';
+import { Ban, Check, Grid3X3, Link as LinkIcon, MessageCircle, MoreHorizontal, Repeat2, Send, Settings, UserPlus, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
@@ -161,7 +161,10 @@ export function ProfilePage() {
           <div className="profile-identity"><h1>{profile.username}</h1>{profile.is_verified && <span className="verified"><Check size={11} /></span>}</div>
           <div className="profile-buttons">
             {me?.id === profile.id
-              ? <Link className="secondary-btn" to="/settings">Chỉnh sửa trang cá nhân</Link>
+              ? <>
+                  <Link className="secondary-btn" to="/edit-profile">Chỉnh sửa trang cá nhân</Link>
+                  <Link className="secondary-btn square" to="/settings" aria-label="Cài đặt tài khoản" title="Cài đặt"><Settings size={18} /></Link>
+                </>
               : profile.is_blocked_by_me
                 ? <button className="secondary-btn" onClick={toggleBlock} disabled={blockBusy}>
                     <Ban size={15} /> {blockBusy ? 'Đang xử lý...' : 'Bỏ chặn'}
@@ -170,9 +173,11 @@ export function ProfilePage() {
                     <button className={profile.is_following || profile.has_pending_follow_request ? 'secondary-btn' : 'primary-btn wide'} onClick={toggleFollow} disabled={followingBusy}>
                       {profile.is_following ? 'Đang theo dõi' : profile.has_pending_follow_request ? 'Đã gửi yêu cầu' : <><UserPlus size={17} /> Theo dõi</>}
                     </button>
-                    <button className="secondary-btn" onClick={openChat} disabled={chatBusy}>
-                      <Send size={15} /> Nhắn tin
-                    </button>
+                    {(profile.role !== 'admin' || me?.role === 'admin') && (
+                      <button className="secondary-btn" onClick={openChat} disabled={chatBusy}>
+                        <Send size={15} /> Nhắn tin
+                      </button>
+                    )}
                   </>}
             <div className="profile-options"><button className="secondary-btn square" aria-label="Tùy chọn trang cá nhân" aria-expanded={menu} onClick={() => setMenu(!menu)}><MoreHorizontal /></button>
               {menu && <div className="dropdown">

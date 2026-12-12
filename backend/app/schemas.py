@@ -62,6 +62,7 @@ class UserSummary(ORMModel):
     display_name: str
     avatar_url: str | None
     is_verified: bool
+    role: UserRole = UserRole.USER
 
 
 class UserPublic(UserSummary):

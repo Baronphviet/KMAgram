@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.api_key_crypto import encrypt_api_key
 from app.database import get_db
 from app.deps import get_current_user, get_optional_user, pagination
-from app.models import Follow, FollowRequest, NotificationType, User, UserBlock, UserStatus
+from app.models import Follow, FollowRequest, NotificationType, User, UserBlock, UserRole, UserStatus
 from app.schemas import FollowRequestList, FollowRequestOut, Message, UserCreate, UserList, UserMe, UserPublic, UserUpdate
 from app.security import hash_password
 from app.services import blocked_ids_subquery, is_blocked_between, notify, user_public, user_summary
@@ -82,6 +82,10 @@ def update_me(data: UserUpdate, user: User = Depends(get_current_user), db: Sess
 
 @router.delete("/me", response_model=Message)
 def deactivate_me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if user.role == UserRole.ADMIN:
+        raise HTTPException(
+            status_code=403, detail="Không thể vô hiệu hóa tài khoản quản trị viên duy nhất"
+        )
     user.status = UserStatus.DEACTIVATED
     db.commit()
     return Message(message="Account deactivated; logging in will reactivate it")

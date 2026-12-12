@@ -2068,7 +2068,8 @@
   padding: 8px 10px;
 }
 
-.settings-links > button {
+.settings-links > button,
+.settings-link-row {
   width: 100%;
   border: 0;
   border-bottom: 1px solid var(--line);
@@ -2081,31 +2082,40 @@
   transition: background-color var(--t-fast) var(--ease);
 }
 
-.settings-links > button:hover {
+.settings-links > button:hover,
+.settings-link-row:hover {
   background: var(--surface-hover);
 }
 
-.settings-links > button > svg:first-child {
+.settings-links > button > svg:first-child,
+.settings-link-row > svg:first-child {
   width: 20px;
+  color: var(--text-secondary);
+  flex-shrink: 0;
 }
 
-.settings-links > button > svg:last-child {
+.settings-links > button > svg:last-child,
+.settings-link-row > svg:last-child {
   margin-left: auto;
   color: var(--muted);
   width: 18px;
+  flex-shrink: 0;
 }
 
-.settings-links > button span {
+.settings-links > button span,
+.settings-link-row span {
   display: flex;
   flex-direction: column;
   gap: 3px;
 }
 
-.settings-links > button b {
+.settings-links > button b,
+.settings-link-row b {
   font-size: 14px;
 }
 
-.settings-links > button small {
+.settings-links > button small,
+.settings-link-row small {
   color: var(--muted);
   font-size: 12px;
 }
@@ -2563,7 +2573,7 @@
     padding: 18px 16px;
   }
 
-  .settings-option, .settings-links > button {
+  .settings-option, .settings-links > button, .settings-link-row {
     padding-inline: 16px;
   }
 
@@ -3661,5 +3671,184 @@
 
   .explore-tile-overlay {
     display: none;
+  }
+}
+
+/* ==========================================================================
+   Admin User Management, One-Way Admin DM & Mobile Web Polish
+   ========================================================================== */
+
+.thread-readonly-notice {
+  padding: 14px 18px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.admin-tabs {
+  margin-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.admin-users-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 24px;
+}
+
+.admin-users-toolbar .search-box {
+  flex: 1;
+  margin: 0;
+}
+
+.admin-users-toolbar select {
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--input-bg);
+  color: var(--text);
+}
+
+.admin-users-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0 24px 24px;
+}
+
+.admin-user-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+
+.admin-user-info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.admin-user-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.admin-user-identity > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.admin-user-identity b,
+.admin-user-identity small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-user-identity small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.status-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--text-secondary);
+}
+
+.status-pill.status-active {
+  color: var(--success);
+  border-color: rgba(34, 197, 94, 0.35);
+}
+
+.status-pill.status-deactivated {
+  color: var(--bookmark);
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+.status-pill.status-banned {
+  color: var(--danger);
+  border-color: rgba(244, 63, 94, 0.35);
+}
+
+.admin-user-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.admin-user-actions .secondary-btn {
+  min-height: 38px;
+  padding: 7px 12px;
+  font-size: 13px;
+}
+
+@media (max-width: 767px) {
+  .profile-title > .avatar {
+    width: 82px !important;
+    height: 82px !important;
+    flex-basis: 82px;
+  }
+
+  .profile-buttons {
+    width: 100%;
+    gap: 8px;
+  }
+
+  .admin-tabs button {
+    flex: 1 1 0;
+    padding: 12px 8px;
+    font-size: 11px;
+  }
+
+  .admin-users-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 12px 16px;
+  }
+
+  .admin-users-list {
+    padding: 0 16px 20px;
+  }
+
+  .admin-user-card {
+    padding: 14px;
+  }
+
+  .admin-user-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .admin-user-actions .secondary-btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .page-header.row {
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .settings-card .avatar-setting {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
   }
 }

@@ -1,12 +1,23 @@
 import uuid
+from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import func, select
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.deps import get_current_user, pagination, require_admin
-from app.models import Notification, NotificationType, Post, Report, ReportStatus, User, UserStatus
+from app.models import (
+    Notification,
+    NotificationType,
+    Post,
+    RefreshToken,
+    Report,
+    ReportStatus,
+    User,
+    UserRole,
+    UserStatus,
+)
 from app.schemas import (
     AdminUserAction,
     Message,
@@ -14,6 +25,7 @@ from app.schemas import (
     ReportList,
     ReportModerate,
     ReportOut,
+    UserList,
     UserPublic,
 )
 from app.services import user_public
@@ -131,6 +143,36 @@ def unblock_post(post_id: uuid.UUID, admin: User = Depends(require_admin), db: S
     return Message(message="Post unblocked")
 
 
+@admin_router.get("/users", response_model=UserList)
+def list_users_for_admin(
+    q: str = Query(default="", max_length=80),
+    user_status: UserStatus | None = None,
+    page: tuple[int, int] = Depends(pagination),
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    offset, limit = page
+    filters = [User.role != UserRole.ADMIN]
+    if user_status:
+        filters.append(User.status == user_status)
+    query_text = q.strip()
+    if query_text:
+        pattern = f"%{query_text}%"
+        filters.append(
+            or_(User.username.ilike(pattern), User.display_name.ilike(pattern), User.email.ilike(pattern))
+        )
+    total = db.scalar(select(func.count()).select_from(User).where(*filters)) or 0
+    users = db.scalars(
+        select(User).where(*filters).order_by(User.created_at.desc()).offset(offset).limit(limit)
+    ).all()
+    return UserList(
+        items=[user_public(db, item, admin) for item in users],
+        total=total,
+        offset=offset,
+        limit=limit,
+    )
+
+
 @admin_router.patch("/users/{user_id}/ban", response_model=UserPublic)
 def ban_user(
     user_id: uuid.UUID,
@@ -141,13 +183,74 @@ def ban_user(
     user = db.get(User, user_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    if user.id == admin.id:
-        raise HTTPException(status_code=400, detail="You cannot ban yourself")
+    if user.id == admin.id or user.role == UserRole.ADMIN:
+        raise HTTPException(status_code=403, detail="Không thể khóa tài khoản quản trị viên")
     user.status = UserStatus.BANNED
+    db.execute(
+        update(RefreshToken)
+        .where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None))
+        .values(revoked_at=datetime.now(UTC))
+    )
     db.add(Notification(user_id=user.id, actor_id=admin.id, target_user_id=user.id, type=NotificationType.MODERATION,
                         message=f"Tài khoản của bạn đã bị tạm khóa. {data.reason or ''}".strip()))
     db.commit()
     return user_public(db, user, admin)
+
+
+@admin_router.patch("/users/{user_id}/deactivate", response_model=UserPublic)
+def deactivate_user_by_admin(
+    user_id: uuid.UUID,
+    data: AdminUserAction,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    user = db.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    if user.id == admin.id or user.role == UserRole.ADMIN:
+        raise HTTPException(status_code=403, detail="Không thể vô hiệu hóa tài khoản quản trị viên")
+    user.status = UserStatus.DEACTIVATED
+    db.execute(
+        update(RefreshToken)
+        .where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None))
+        .values(revoked_at=datetime.now(UTC))
+    )
+    db.add(
+        Notification(
+            user_id=user.id,
+            actor_id=admin.id,
+            target_user_id=user.id,
+            type=NotificationType.MODERATION,
+            message=f"Tài khoản của bạn đã bị quản trị viên vô hiệu hóa. {data.reason or ''}".strip(),
+        )
+    )
+    db.commit()
+    return user_public(db, user, admin)
+
+
+@admin_router.delete("/users/{user_id}", response_model=Message)
+def delete_user_by_admin(
+    user_id: uuid.UUID,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    user = db.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    if user.id == admin.id or user.role == UserRole.ADMIN:
+        raise HTTPException(status_code=403, detail="Không thể xóa tài khoản quản trị viên")
+    db.execute(
+        delete(Notification).where(
+            or_(
+                Notification.user_id == user.id,
+                Notification.actor_id == user.id,
+                Notification.target_user_id == user.id,
+            )
+        )
+    )
+    db.delete(user)
+    db.commit()
+    return Message(message="Đã xóa vĩnh viễn tài khoản")
 
 
 @admin_router.patch("/users/{user_id}/unban", response_model=UserPublic)

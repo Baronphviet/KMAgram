@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.database import SessionLocal, get_db
 from app.deps import get_current_user, pagination
-from app.models import Conversation, DirectMessage, User, UserStatus
+from app.models import Conversation, DirectMessage, User, UserRole, UserStatus
 from app.realtime import manager
 from app.schemas import ConversationOut, DirectMessageCreate, DirectMessageOut, Message, UnreadCountOut
 from app.security import decode_token
@@ -125,6 +125,10 @@ def get_or_create_conversation(
     target = db.get(User, user_id)
     if not target or target.status != UserStatus.ACTIVE:
         raise HTTPException(status_code=404, detail="User not found")
+    if target.role == UserRole.ADMIN and current.role != UserRole.ADMIN:
+        raise HTTPException(
+            status_code=403, detail="Tài khoản quản trị viên không nhận tin nhắn đến."
+        )
     if is_blocked_between(db, current.id, target.id):
         raise HTTPException(status_code=403, detail="Không thể nhắn tin với người dùng đang bị chặn")
     user_a_id, user_b_id = _ordered_pair(current.id, target.id)
@@ -174,8 +178,12 @@ async def send_message(
     db: Session = Depends(get_db),
 ):
     conv = _get_conversation_or_404(db, conversation_id, current.id)
-    peer_id = conv.user_b_id if conv.user_a_id == current.id else conv.user_a_id
-    if is_blocked_between(db, current.id, peer_id):
+    peer = conv.user_b if conv.user_a_id == current.id else conv.user_a
+    if peer.role == UserRole.ADMIN and current.role != UserRole.ADMIN:
+        raise HTTPException(
+            status_code=403, detail="Tài khoản quản trị viên chỉ gửi tin nhắn đi và không nhận phản hồi."
+        )
+    if is_blocked_between(db, current.id, peer.id):
         raise HTTPException(status_code=403, detail="Không thể gửi tin nhắn do đang chặn hai chiều")
     now = datetime.now(UTC)
     msg = DirectMessage(
@@ -208,9 +216,6 @@ async def mark_conversation_read(
     db: Session = Depends(get_db),
 ):
     conv = _get_conversation_or_404(db, conversation_id, current.id)
-    peer_id = conv.user_b_id if conv.user_a_id == current.id else conv.user_a_id
-    if is_blocked_between(db, current.id, peer_id):
-        raise HTTPException(status_code=403, detail="Không thể gửi tin nhắn do đang chặn hai chiều")
     now = datetime.now(UTC)
     result = db.execute(
         update(DirectMessage)

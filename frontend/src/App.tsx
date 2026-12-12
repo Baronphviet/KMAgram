@@ -15,6 +15,7 @@ import { PostPage } from './pages/PostPage';
 import { DownloadPage } from './pages/DownloadPage';
 import { MessagesPage } from './pages/MessagesPage';
 import { TagPage } from './pages/TagPage';
+import { EditProfilePage } from './pages/EditProfilePage';
 
 type AuthValue = { user: User | null; setUser: (user: User | null) => void; logout: () => Promise<void> };
 const AuthContext = createContext<AuthValue | null>(null);
@@ -76,6 +77,7 @@ export default function App() {
           <Route path="/messages" element={<MessagesPage />} />
           <Route path="/messages/:conversationId" element={<MessagesPage />} />
           <Route path="/activity" element={<ActivityPage />} />
+          <Route path="/edit-profile" element={<EditProfilePage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/moderation" element={<AdminPage />} />
           <Route path="/:username" element={<ProfilePage />} />
