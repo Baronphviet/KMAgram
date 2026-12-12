@@ -108,6 +108,18 @@ npm run dist:win    # Đóng gói bộ cài đặt Windows (.exe NSIS & Portable
 2. Mở đường dẫn `https://<sub-domain>.trycloudflare.com` bằng **Safari trên iPhone** (giao diện tự động dùng same-origin `/api/v1` qua Vite proxy).
 3. Bấm nút **Chia sẻ (Share)** → **Thêm vào Màn hình chính (Add to Home Screen)** → **Thêm (Add)**.
 
+### Tên miền cố định miễn phí bằng Ngrok
+
+Để có tên miền HTTPS cố định (không bị đổi khi restart Docker, giữ nguyên shortcut PWA trên iPhone):
+
+1. Đăng ký tài khoản miễn phí tại https://dashboard.ngrok.com → lấy **Authtoken** và tạo 1 **Static Domain** miễn phí (`<ten-co-dinh>.ngrok-free.app`).
+2. Dán `NGROK_AUTHTOKEN` và `NGROK_DOMAIN` vào file `.env`.
+3. Chạy Docker kèm profile `ngrok`:
+   ```bash
+   docker compose --profile ngrok up -d
+   ```
+4. Mở `https://<NGROK_DOMAIN>` trên Safari iPhone → **Chia sẻ** → **Thêm vào Màn hình chính**.
+
 ## API chính
 
 Tất cả route nghiệp vụ dùng prefix `/api/v1`.

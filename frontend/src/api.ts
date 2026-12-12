@@ -41,8 +41,10 @@ export async function api<T>(path: string, options: Options = {}): Promise<T> {
 
 async function request<T>(path: string, options: Options, canRefresh: boolean): Promise<T> {
   const baseUrl = getApiUrl();
+  const isNgrok = typeof window !== 'undefined' && window.location.hostname.includes('ngrok');
   const headers = new Headers(options.headers);
   if (!(options.body instanceof FormData)) headers.set('Content-Type', 'application/json');
+  if (isNgrok) headers.set('ngrok-skip-browser-warning', '1');
   if (options.auth !== false) {
     const token = localStorage.getItem('access_token');
     if (token) headers.set('Authorization', `Bearer ${token}`);
@@ -52,8 +54,10 @@ async function request<T>(path: string, options: Options, canRefresh: boolean): 
     if (canRefresh && localStorage.getItem('refresh_token')) {
       if (!refreshInFlight) {
         refreshInFlight = (async () => {
+          const refreshHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+          if (isNgrok) refreshHeaders['ngrok-skip-browser-warning'] = '1';
           const refreshed = await fetch(`${baseUrl}/auth/refresh`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            method: 'POST', headers: refreshHeaders,
             body: JSON.stringify({ refresh_token: localStorage.getItem('refresh_token') }),
           });
           if (!refreshed.ok) return false;

@@ -53,6 +53,17 @@ services:
     depends_on:
       - web
 
+  ngrok:
+    image: ngrok/ngrok:latest
+    profiles: ["ngrok"]
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:-}
+    command: http --url=${NGROK_DOMAIN:-} web:5173
+    ports:
+      - "4040:4040"
+    depends_on:
+      - web
+
 volumes:
   postgres_data:
   huggingface_cache:
