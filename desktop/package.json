@@ -45,14 +45,17 @@
         "nsis",
         "portable"
       ],
-      "icon": "build/icon.ico",
-      "artifactName": "${productName}-${version}-win-${arch}-${target}.${ext}"
+      "icon": "build/icon.ico"
     },
     "nsis": {
+      "artifactName": "${productName}-${version}-win-${arch}-setup.${ext}",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true
+    },
+    "portable": {
+      "artifactName": "${productName}-${version}-win-${arch}-portable.${ext}"
     }
   }
 }
