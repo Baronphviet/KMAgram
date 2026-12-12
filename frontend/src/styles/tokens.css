@@ -1,0 +1,90 @@
+:root {
+  color-scheme: dark;
+  --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Outfit', 'Inter', system-ui, sans-serif;
+
+  --bg: #090b0e;
+  --surface: #111419;
+  --surface-2: #181d24;
+  --surface-hover: #1f2630;
+  --surface-glass: rgba(9, 11, 14, 0.88);
+  --dialog-bg: #14181f;
+  --input-bg: #151921;
+
+  --line: #232933;
+  --line-strong: #323b48;
+
+  --text: #f3f5f7;
+  --text-secondary: #cfd5dd;
+  --muted: #8b949e;
+
+  --primary: #0095f6;
+  --primary-hover: #1877f2;
+  --on-primary: #ffffff;
+  --brand-gradient: linear-gradient(145deg, #833ab4, #fd1d1d 58%, #fcb045);
+
+  --like: #e11d48;
+  --repost: #10b981;
+  --bookmark: #f59e0b;
+  --danger: #f43f5e;
+  --danger-bg: rgba(244, 63, 94, 0.14);
+  --success: #22c55e;
+  --verified: #1999ff;
+  --ring: #38bdf8;
+  --backdrop: rgba(0, 0, 0, 0.72);
+  --overlay-pill: rgba(15, 19, 25, 0.76);
+  --overlay-pill-hover: rgba(15, 19, 25, 0.92);
+
+  --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 24px 72px rgba(0, 0, 0, 0.65);
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-xl: 24px;
+
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --t-fast: 150ms;
+  --t-base: 220ms;
+
+  accent-color: var(--primary);
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #f3f5f8;
+  --surface-hover: #e9edf2;
+  --surface-glass: rgba(255, 255, 255, 0.92);
+  --dialog-bg: #ffffff;
+  --input-bg: #f5f7fa;
+
+  --line: #e2e6ec;
+  --line-strong: #cbd2dc;
+
+  --text: #0f1419;
+  --text-secondary: #334155;
+  --muted: #64748b;
+
+  --repost: #059669;
+  --bookmark: #d97706;
+  --danger: #dc2626;
+  --danger-bg: rgba(220, 38, 38, 0.1);
+  --success: #16a34a;
+  --ring: #0284c7;
+  --backdrop: rgba(15, 23, 42, 0.52);
+
+  --shadow-md: 0 12px 32px rgba(15, 23, 42, 0.12);
+  --shadow-lg: 0 24px 64px rgba(15, 23, 42, 0.18);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

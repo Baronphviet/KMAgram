@@ -50,7 +50,7 @@ export function FeedPage({ mode }: { mode: 'home' | 'following' | 'saved' | 'all
     {mode !== 'saved' && <aside className="suggestions">
       {user && <Link className="current-account" to={`/${user.username}`}><Avatar user={user} size={44} /><span><b>{user.username}</b><small>{user.display_name}</small></span><em>Trang cá nhân</em></Link>}
       <div className="suggestions-title"><b>Gợi ý cho bạn</b><Link to="/search">Xem tất cả</Link></div>
-      {suggested.map((person) => <Link className="suggestion-row" to={`/${person.username}`} key={person.id}><Avatar user={person} size={36} /><span><b>{person.username}</b><small>{person.followers_count} người theo dõi</small></span><em>Xem</em></Link>)}
+      {suggested.map((person) => <Link className="suggestion-row" to={`/${person.username}`} key={person.id}><Avatar user={person} size={36} /><span><b>{person.username}</b><small>{person.followers_count != null ? `${person.followers_count} người theo dõi` : person.display_name}</small></span><em>Xem</em></Link>)}
       <p className="suggestions-footer">Giới thiệu · Trợ giúp · Quyền riêng tư<br />© 2026 KMAGRAM</p>
     </aside>}
   </div>;

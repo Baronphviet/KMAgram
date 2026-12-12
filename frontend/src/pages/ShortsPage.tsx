@@ -12,7 +12,15 @@ function ShortCard({ initial }: { initial: Post }) {
   const [muted, setMuted] = useState(true);
   const [playing, setPlaying] = useState(false);
   const [repliesOpen, setRepliesOpen] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [heartBurst, setHeartBurst] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const lastTapRef = useRef(0);
+  const tapTimerRef = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    if (tapTimerRef.current) window.clearTimeout(tapTimerRef.current);
+  }, []);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -47,6 +55,22 @@ function ShortCard({ initial }: { initial: Post }) {
     catch { setPost(previous); }
   };
 
+  const handleStageTap = () => {
+    const now = Date.now();
+    if (now - lastTapRef.current < 260) {
+      if (tapTimerRef.current) window.clearTimeout(tapTimerRef.current);
+      lastTapRef.current = 0;
+      setHeartBurst(true);
+      window.setTimeout(() => setHeartBurst(false), 650);
+      if (!post.liked) toggle('likes', false);
+      return;
+    }
+    lastTapRef.current = now;
+    tapTimerRef.current = window.setTimeout(() => {
+      toggleVideo();
+    }, 240);
+  };
+
   const share = async () => {
     const url = `${window.location.origin}/posts/${post.id}`;
     if (navigator.share) await navigator.share({ title: `Short của @${post.author.username}`, text: post.content, url }).catch(() => null);
@@ -57,9 +81,24 @@ function ShortCard({ initial }: { initial: Post }) {
   return (
     <article className="short-card">
       <div className="short-stage">
-        <video ref={videoRef} src={video.url} muted={muted} loop playsInline preload="metadata" onClick={toggleVideo} aria-label={`Short của ${post.author.display_name}`} />
-        {!playing && <button className="short-play" onClick={toggleVideo} aria-label="Phát video"><Play fill="currentColor" /></button>}
+        <video
+          ref={videoRef}
+          src={video.url}
+          muted={muted}
+          loop
+          playsInline
+          preload="metadata"
+          onClick={handleStageTap}
+          onTimeUpdate={() => {
+            const el = videoRef.current;
+            if (el && el.duration) setProgress(Math.min(100, (el.currentTime / el.duration) * 100));
+          }}
+          aria-label={`Short của ${post.author.display_name}`}
+        />
+        {!playing && <button type="button" className="short-play" onClick={toggleVideo} aria-label="Phát video"><Play fill="currentColor" /></button>}
+        {heartBurst && <span className="short-heart-burst" aria-hidden="true"><Heart size={76} fill="#e11d48" /></span>}
         <div className="short-gradient" />
+        <div className="short-progress" aria-hidden="true"><span style={{ width: `${progress}%` }} /></div>
         <div className="short-copy">
           <Link to={`/${post.author.username}`} className="short-author"><Avatar user={post.author} size={38} /><b>{post.author.username}</b>{post.author.is_verified && <i>✓</i>}</Link>
           {post.content && <p>{post.content}</p>}

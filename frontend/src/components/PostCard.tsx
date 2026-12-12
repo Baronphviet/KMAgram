@@ -1,12 +1,13 @@
 import { formatDistanceToNowStrict } from 'date-fns';
 import { vi } from 'date-fns/locale';
-import { Bookmark, Heart, MessageCircle, MoreHorizontal, Pencil, Repeat2, Send, Shield, Trash2 } from 'lucide-react';
-import { FormEvent, useEffect, useState } from 'react';
+import { Bookmark, ChevronLeft, ChevronRight, Heart, MessageCircle, MoreHorizontal, Pencil, Repeat2, Send, Shield, Trash2 } from 'lucide-react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../App';
 import type { Post } from '../types';
 import { Avatar } from './Avatar';
+import { FeedVideo } from './FeedVideo';
 import { RepliesPanel } from './RepliesPanel';
 import { Dialog } from './Dialog';
 import { UserListDialog } from './UserListDialog';
@@ -29,7 +30,17 @@ export function PostCard({ initial, onDelete, onUpdate }: { initial: Post; onDel
   const [moderating, setModerating] = useState(false);
   const [removed, setRemoved] = useState(false);
   const [mediaDetails, setMediaDetails] = useState(false);
+  const [activeSlide, setActiveSlide] = useState(0);
+  const mediaGridRef = useRef<HTMLDivElement>(null);
   useEffect(() => { setPost(initial); }, [initial]);
+
+  const scrollSlide = (direction: -1 | 1) => {
+    const grid = mediaGridRef.current;
+    if (!grid) return;
+    const next = Math.max(0, Math.min(post.media.length - 1, activeSlide + direction));
+    grid.scrollTo({ left: next * grid.clientWidth, behavior: 'smooth' });
+    setActiveSlide(next);
+  };
 
   const removeFromView = () => { setRemoved(true); onDelete?.(post.id); };
   const savePost = async (event: FormEvent) => {
@@ -95,15 +106,48 @@ export function PostCard({ initial, onDelete, onUpdate }: { initial: Post; onDel
             )}
           </div>
         </header>
-        {post.media.length > 0 && <div className={`post-media-grid ${post.media.length === 1 ? 'single' : ''}`}>
-        {post.media.map((media) => media.mime_type.startsWith('video/') ? (
-          <video key={media.id} className="post-media" controls playsInline preload="metadata" src={media.url} />
-        ) : (
-          <div key={media.id} className="post-image-frame">
-            <img className="post-media" src={media.url} alt={`Bài viết của ${post.author.display_name}`} loading="lazy" />
+        {post.media.length > 0 && (
+          <div className="post-media-wrap">
+            <div
+              ref={mediaGridRef}
+              className={`post-media-grid ${post.media.length === 1 ? 'single' : ''}`}
+              onScroll={(event) => {
+                const grid = event.currentTarget;
+                if (grid.clientWidth > 0) {
+                  setActiveSlide(Math.round(grid.scrollLeft / grid.clientWidth));
+                }
+              }}
+            >
+              {post.media.map((media) => media.mime_type.startsWith('video/') ? (
+                <FeedVideo key={media.id} src={media.url} label={`Video của ${post.author.display_name}`} />
+              ) : (
+                <div key={media.id} className="post-image-frame">
+                  <img className="post-media" src={media.url} alt={`Bài viết của ${post.author.display_name}`} loading="lazy" />
+                </div>
+              ))}
+            </div>
+            {post.media.length > 1 && (
+              <>
+                <span className="carousel-badge" aria-live="polite">{activeSlide + 1} / {post.media.length}</span>
+                {activeSlide > 0 && (
+                  <button type="button" className="carousel-nav prev" onClick={() => scrollSlide(-1)} aria-label="Ảnh trước">
+                    <ChevronLeft size={18} />
+                  </button>
+                )}
+                {activeSlide < post.media.length - 1 && (
+                  <button type="button" className="carousel-nav next" onClick={() => scrollSlide(1)} aria-label="Ảnh tiếp theo">
+                    <ChevronRight size={18} />
+                  </button>
+                )}
+              </>
+            )}
           </div>
-        ))}
-        </div>}
+        )}
+        {post.media.length > 1 && (
+          <div className="carousel-dots" aria-hidden="true">
+            {post.media.map((media, index) => <span key={media.id} className={index === activeSlide ? 'active' : ''} />)}
+          </div>
+        )}
         <div className="post-actions">
           <button className={post.liked ? 'active-like' : ''} onClick={() => toggle('likes', post.liked)}>
             <Heart fill={post.liked ? 'currentColor' : 'none'} /><span>{post.likes_count || ''}</span>

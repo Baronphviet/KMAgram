@@ -56,7 +56,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="topbar-actions">
           <NavLink to="/saved" className="icon-btn" aria-label="Đã lưu"><Bookmark size={21} /></NavLink>
           <NavLink to="/settings" className="icon-btn" aria-label="Cài đặt"><Settings size={21} /></NavLink>
-          {user?.role === 'admin' && <NavLink to="/admin" className="icon-btn" aria-label="Quản trị"><Shield size={21} /></NavLink>}
+          {user?.role === 'admin' && <NavLink to="/moderation" className="icon-btn" aria-label="Quản trị"><Shield size={21} /></NavLink>}
         </div>
       </header>
       <nav className="sidebar">
@@ -69,7 +69,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="nav-secondary">
           <NavLink to="/saved" className="nav-item"><Bookmark /><span>Đã lưu</span></NavLink>
           <NavLink to="/settings" className="nav-item"><Settings /><span>Cài đặt</span></NavLink>
-          {user?.role === 'admin' && <NavLink to="/admin" className="nav-item"><Shield /><span>Quản trị</span></NavLink>}
+          {user?.role === 'admin' && <NavLink to="/moderation" className="nav-item"><Shield /><span>Quản trị</span></NavLink>}
           <button className="nav-item logout" onClick={logout}><LogOut /><span>Đăng xuất</span></button>
         </div>
       </nav>

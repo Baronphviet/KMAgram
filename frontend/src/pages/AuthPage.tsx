@@ -52,8 +52,7 @@ export function AuthPage({ initialMode = 'login' }: { initialMode?: AuthMode }) 
       <section className="auth-intro">
         <div className="auth-logo">K</div><p className="eyebrow">KMAGRAM</p>
         <h1>Chia sẻ những<br />khoảnh khắc <em>đáng nhớ.</em></h1>
-        <p>Kết nối bạn bè, đăng ảnh và khám phá cảm hứng từ cộng đồng KMA.</p>
-        <div className="auth-thread-demo"><span /><div><b>kma.community</b><p>Hôm nay bạn đang nghĩ gì?</p></div></div>
+        <p>Kết nối bạn bè, đăng ảnh, video ngắn và khám phá cảm hứng từ cộng đồng KMA.</p>
       </section>
       <section className="auth-card-wrap"><div className="auth-card">
         <div><p className="eyebrow">{recovering ? 'KHÔI PHỤC TÀI KHOẢN' : register ? 'TẠO TÀI KHOẢN' : 'CHÀO MỪNG TRỞ LẠI'}</p><h2>{mode === 'forgot' ? 'Quên mật khẩu' : mode === 'reset' ? 'Đặt lại mật khẩu' : register ? 'Tham gia KMAgram' : 'Đăng nhập'}</h2></div>

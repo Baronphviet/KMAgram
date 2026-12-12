@@ -30,7 +30,7 @@ export function ActivityPage() {
           (name: string) => `${name} đã thích một bài viết trong cộng đồng.`,
           (name: string) => `${name} đã trả lời một thread gần đây.`,
           (name: string) => `${name} đã chia sẻ lại một bài viết.`,
-          (name: string) => `${name} vừa tham gia cộng đồng KMA Threads.`,
+          (name: string) => `${name} vừa tham gia cộng đồng KMAgram.`,
         ];
         const samples = posts.items.filter((post) => post.author.id !== user?.id).slice(0, 4).map((post, index) => {
           const type = sampleTypes[index % sampleTypes.length];
