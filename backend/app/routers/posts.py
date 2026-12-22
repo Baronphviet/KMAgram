@@ -1,11 +1,12 @@
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
 from app.deps import get_current_user, get_optional_user, pagination
+from app.kmai_service import has_kmai_mention, process_kmai_mention_background
 from app.models import Follow, Media, NotificationType, Post, Reply, ReplyLike, User
 from app.schemas import Message, PostCreate, PostList, PostOut, PostUpdate, ReplyCreate, ReplyList, ReplyOut
 from app.services import (
@@ -44,10 +45,18 @@ def create_post(data: PostCreate, user: User = Depends(get_current_user), db: Se
     for position, item in enumerate(media):
         item.post_id = post.id
         item.position = position
+    mentioned_ids = notify_mentions(db, user, post.content, post.id, context="post")
     follower_ids = db.scalars(select(Follow.follower_id).where(Follow.following_id == user.id)).all()
     for follower_id in follower_ids:
-        notify(db, follower_id, user, NotificationType.POST, f"@{user.username} vừa đăng một bài viết", post.id)
-    notify_mentions(db, user, post.content, post.id, exclude_ids=set(follower_ids))
+        if follower_id not in mentioned_ids:
+            notify(
+                db,
+                follower_id,
+                user,
+                NotificationType.POST,
+                f"@{user.username} vừa đăng một bài viết",
+                post.id,
+            )
     db.commit()
     return post_out(db, get_post_or_404(db, post.id, user), user)
 
@@ -104,6 +113,7 @@ def delete_post(post_id: uuid.UUID, user: User = Depends(get_current_user), db: 
 def create_reply(
     post_id: uuid.UUID,
     data: ReplyCreate,
+    background_tasks: BackgroundTasks,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -118,10 +128,26 @@ def create_reply(
         parent_author_id = parent.author_id
     reply = Reply(post_id=post.id, author_id=user.id, parent_id=parent_id, content=data.content.strip())
     db.add(reply)
-    notified_ids: set[uuid.UUID] = set()
-    if post.author_id != user.id:
+    db.flush()
+
+    mentioned_ids = notify_mentions(
+        db,
+        user,
+        reply.content,
+        post.id,
+        reply_id=reply.id,
+        context="reply",
+    )
+    notified_ids: set[uuid.UUID] = set(mentioned_ids)
+    if post.author_id != user.id and post.author_id not in notified_ids:
         notify(
-            db, post.author_id, user, NotificationType.REPLY, f"@{user.username} đã trả lời bài viết của bạn", post.id
+            db,
+            post.author_id,
+            user,
+            NotificationType.REPLY,
+            f"@{user.username} đã trả lời bài viết của bạn",
+            post.id,
+            reply_id=reply.id,
         )
         notified_ids.add(post.author_id)
     if parent_author_id and parent_author_id not in notified_ids and parent_author_id != user.id:
@@ -132,13 +158,19 @@ def create_reply(
             NotificationType.REPLY,
             f"@{user.username} đã trả lời bình luận của bạn",
             post.id,
+            reply_id=reply.id,
         )
         notified_ids.add(parent_author_id)
-    notify_mentions(db, user, reply.content, post.id, exclude_ids=notified_ids)
+
+    kmai_triggered = not user.is_bot and has_kmai_mention(reply.content)
     db.commit()
     db.refresh(reply)
     reply.author = user
-    return reply_out(db, reply, user)
+
+    if kmai_triggered:
+        background_tasks.add_task(process_kmai_mention_background, post.id, reply.id, user.id)
+
+    return reply_out(db, reply, user, kmai_triggered=kmai_triggered)
 
 
 @router.get("/{post_id}/replies", response_model=ReplyList)

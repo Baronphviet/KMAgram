@@ -1,4 +1,4 @@
-import { ArrowLeft, Image as ImageIcon, MessageCircle, Plus, Search, Send } from 'lucide-react';
+import { ArrowLeft, Clapperboard, Flag, Image as ImageIcon, MessageCircle, Plus, Search, Send, SmilePlus, Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -6,8 +6,15 @@ import { api, getWsUrl } from '../api';
 import { useAuth } from '../App';
 import { Avatar } from '../components/Avatar';
 import { Dialog } from '../components/Dialog';
+import { EmojiPicker } from '../components/EmojiPicker';
 import { Empty, ErrorState, Loading } from '../components/States';
-import type { Conversation, DirectMessage, Media, Page, User } from '../types';
+import { UserBadges } from '../components/UserBadges';
+import type { Conversation, DirectMessage, Media, MessageReaction, Page, User } from '../types';
+import { playLikeSound, playMessageSound } from '../utils/sound';
+import { resolveMediaUrl } from '../utils/urls';
+
+const QUICK_REACTIONS = ['❤️', '😂', '😮', '😢', '😡', '👍'];
+const EXTRA_REACTIONS = ['🔥', '👏', '🎉', '💯', '🙏', '😍'];
 
 export function MessagesPage() {
   const { conversationId } = useParams();
@@ -25,13 +32,20 @@ export function MessagesPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchUsers, setSearchUsers] = useState<User[]>([]);
   const [searching, setSearching] = useState(false);
+  const [kmaiWaiting, setKmaiWaiting] = useState(false);
+  const [reactingMsgId, setReactingMsgId] = useState<string | null>(null);
+  const [showExtraReacts, setShowExtraReacts] = useState(false);
 
   const threadEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const msgInputRef = useRef<HTMLInputElement>(null);
   const activeConvIdRef = useRef(conversationId);
   activeConvIdRef.current = conversationId;
 
   const activeConversation = conversations.find((c) => c.id === conversationId) || null;
+  const isKmaiChat = Boolean(
+    activeConversation?.peer.is_bot || activeConversation?.peer.username.toLowerCase() === 'kmai',
+  );
 
   const loadConversations = useCallback(async () => {
     try {
@@ -73,6 +87,12 @@ export function MessagesPage() {
         if (!active) return;
         setMessages(data);
         markRead(conversationId);
+        setConversations((prev) => {
+          if (!prev.some((c) => c.id === conversationId)) {
+            loadConversations();
+          }
+          return prev;
+        });
       })
       .catch((reason) => active && setError((reason as Error).message))
       .finally(() => active && setLoadingMsgs(false));
@@ -110,7 +130,11 @@ export function MessagesPage() {
 
             if (incoming.conversation_id === currentId) {
               setMessages((prev) => (prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]));
+              if (incoming.sender.is_bot || incoming.sender.username?.toLowerCase() === 'kmai') {
+                setKmaiWaiting(false);
+              }
               if (incoming.sender.id !== me?.id) {
+                playMessageSound();
                 markRead(currentId);
               }
             }
@@ -136,6 +160,16 @@ export function MessagesPage() {
               return updated;
             });
             window.dispatchEvent(new Event('kma:messages-changed'));
+          } else if (payload.type === 'message.reaction_updated' && payload.message_id) {
+            if (payload.conversation_id === activeConvIdRef.current) {
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === payload.message_id
+                    ? { ...m, reactions: (payload.reactions || []) as MessageReaction[] }
+                    : m,
+                ),
+              );
+            }
           } else if (payload.type === 'conversation.read') {
             if (payload.conversation_id === activeConvIdRef.current && payload.reader_id !== me?.id) {
               setMessages((prev) =>
@@ -176,7 +210,9 @@ export function MessagesPage() {
       .then((res) =>
         active &&
         setSearchUsers(
-          res.items.filter((u) => u.id !== me?.id && (me?.role === 'admin' || u.role !== 'admin')),
+          res.items.filter(
+            (u) => u.id !== me?.id && !u.is_bot && (me?.role === 'admin' || u.role !== 'admin'),
+          ),
         ),
       )
       .catch(() => active && setSearchUsers([]))
@@ -184,7 +220,7 @@ export function MessagesPage() {
     return () => {
       active = false;
     };
-  }, [me?.id, newChatOpen, searchQuery]);
+  }, [me?.id, me?.role, newChatOpen, searchQuery]);
 
   const startConversation = async (targetUserId: string) => {
     try {
@@ -195,6 +231,35 @@ export function MessagesPage() {
     } catch (reason) {
       setError((reason as Error).message);
     }
+  };
+
+  const syncConvAfterSend = (created: DirectMessage) => {
+    setConversations((prev) => {
+      const updated = prev.map((c) =>
+        c.id === created.conversation_id
+          ? { ...c, last_message: created, updated_at: created.created_at }
+          : c,
+      );
+      updated.sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime());
+      return updated;
+    });
+  };
+
+  const insertEmoji = (emoji: string) => {
+    const el = msgInputRef.current;
+    if (!el) {
+      setText((prev) => (prev + emoji).slice(0, 2000));
+      return;
+    }
+    const start = el.selectionStart ?? text.length;
+    const end = el.selectionEnd ?? text.length;
+    const next = (text.slice(0, start) + emoji + text.slice(end)).slice(0, 2000);
+    setText(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      const pos = start + emoji.length;
+      el.setSelectionRange(pos, pos);
+    });
   };
 
   const sendText = async (event?: FormEvent) => {
@@ -208,7 +273,10 @@ export function MessagesPage() {
         body: JSON.stringify({ content: text.trim() }),
       });
       setMessages((prev) => (prev.some((m) => m.id === created.id) ? prev : [...prev, created]));
+      syncConvAfterSend(created);
       setText('');
+      playMessageSound();
+      if (isKmaiChat) setKmaiWaiting(true);
       window.dispatchEvent(new Event('kma:messages-changed'));
     } catch (reason) {
       setError((reason as Error).message);
@@ -230,7 +298,10 @@ export function MessagesPage() {
         body: JSON.stringify({ content: text.trim(), media_url: uploaded.url }),
       });
       setMessages((prev) => (prev.some((m) => m.id === created.id) ? prev : [...prev, created]));
+      syncConvAfterSend(created);
       setText('');
+      playMessageSound();
+      if (isKmaiChat) setKmaiWaiting(true);
       window.dispatchEvent(new Event('kma:messages-changed'));
     } catch (reason) {
       setError((reason as Error).message);
@@ -238,6 +309,36 @@ export function MessagesPage() {
       setSending(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
+  };
+
+  const toggleReaction = async (messageId: string, emoji: string) => {
+    if (!conversationId) return;
+    setReactingMsgId(null);
+    setShowExtraReacts(false);
+    try {
+      const updated = await api<{ message_id: string; reactions: MessageReaction[] }>(
+        `/messages/conversations/${conversationId}/messages/${messageId}/reactions`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ emoji }),
+        },
+      );
+      setMessages((prev) =>
+        prev.map((m) => (m.id === updated.message_id ? { ...m, reactions: updated.reactions } : m)),
+      );
+      playLikeSound();
+    } catch (reason) {
+      setError((reason as Error).message);
+    }
+  };
+
+  const renderLastPreview = (conv: Conversation) => {
+    const last = conv.last_message;
+    if (!last) return `@${conv.peer.username}`;
+    if (last.content) return last.content;
+    if (last.shared_post_id) return '[Đã chia sẻ một bài viết]';
+    if (last.media_url) return '[Hình ảnh]';
+    return `@${conv.peer.username}`;
   };
 
   return (
@@ -248,18 +349,36 @@ export function MessagesPage() {
             <p className="eyebrow">HỘP THƯ TRỰC TIẾP</p>
             <h1>Tin nhắn</h1>
           </div>
-          <button
-            type="button"
-            className="secondary-btn square"
-            onClick={() => {
-              setSearchQuery('');
-              setNewChatOpen(true);
-            }}
-            aria-label="Tin nhắn mới"
-            title="Tin nhắn mới"
-          >
-            <Plus size={18} />
-          </button>
+          <div className="messages-header-actions">
+            <button
+              type="button"
+              className="secondary-btn kmai-chat-btn"
+              onClick={async () => {
+                try {
+                  const conv = await api<Conversation>('/messages/kmai', { method: 'POST' });
+                  setConversations((prev) => (prev.some((c) => c.id === conv.id) ? prev : [conv, ...prev]));
+                  navigate(`/messages/${conv.id}`);
+                } catch (reason) {
+                  setError((reason as Error).message);
+                }
+              }}
+              title="Trò chuyện với Chatbot AI KMAI"
+            >
+              <Sparkles size={15} /> KMAI
+            </button>
+            <button
+              type="button"
+              className="secondary-btn square"
+              onClick={() => {
+                setSearchQuery('');
+                setNewChatOpen(true);
+              }}
+              aria-label="Tin nhắn mới"
+              title="Tin nhắn mới"
+            >
+              <Plus size={18} />
+            </button>
+          </div>
         </div>
 
         <div className="messages-conv-list">
@@ -268,7 +387,7 @@ export function MessagesPage() {
           ) : conversations.length === 0 ? (
             <Empty
               title="Chưa có cuộc trò chuyện"
-              text="Bấm dấu + hoặc ghé trang cá nhân của bạn bè để nhắn tin ngay."
+              text="Bấm dấu + hoặc chia sẻ bài viết cho bạn bè để nhắn tin ngay."
             />
           ) : (
             conversations.map((conv) => (
@@ -280,16 +399,13 @@ export function MessagesPage() {
                 <Avatar user={conv.peer} size={46} />
                 <div className="conv-meta">
                   <div className="conv-top">
-                    <b>{conv.peer.display_name}</b>
+                    <b>
+                      {conv.peer.display_name}
+                      <UserBadges user={conv.peer} compact />
+                    </b>
                     <small>{formatShortTime(conv.updated_at)}</small>
                   </div>
-                  <p className={conv.unread_count > 0 ? 'unread' : ''}>
-                    {conv.last_message
-                      ? conv.last_message.media_url && !conv.last_message.content
-                        ? '[Hình ảnh]'
-                        : conv.last_message.content
-                      : `@${conv.peer.username}`}
-                  </p>
+                  <p className={conv.unread_count > 0 ? 'unread' : ''}>{renderLastPreview(conv)}</p>
                 </div>
                 {conv.unread_count > 0 && <b className="nav-badge">{conv.unread_count}</b>}
               </Link>
@@ -303,7 +419,7 @@ export function MessagesPage() {
           <div className="messages-empty-state">
             <MessageCircle size={48} />
             <h2>Tin nhắn của bạn</h2>
-            <p>Gửi ảnh và trò chuyện riêng tư theo thời gian thực với thành viên KMAgram.</p>
+            <p>Gửi ảnh, chia sẻ bài viết và trò chuyện riêng tư theo thời gian thực với thành viên KMAgram.</p>
             <button
               type="button"
               className="primary-btn"
@@ -327,13 +443,29 @@ export function MessagesPage() {
                 <ArrowLeft size={20} />
               </button>
               {activeConversation && (
-                <Link to={`/${activeConversation.peer.username}`} className="thread-peer">
-                  <Avatar user={activeConversation.peer} size={38} />
-                  <div>
-                    <b>{activeConversation.peer.display_name}</b>
-                    <small>@{activeConversation.peer.username}</small>
+                isKmaiChat ? (
+                  <div className="thread-peer kmai-thread-peer">
+                    <Avatar user={activeConversation.peer} size={38} />
+                    <div>
+                      <b>
+                        {activeConversation.peer.display_name}
+                        <UserBadges user={activeConversation.peer} compact />
+                      </b>
+                      <small>Chatbot AI chính thức của KMAgram</small>
+                    </div>
                   </div>
-                </Link>
+                ) : (
+                  <Link to={`/${activeConversation.peer.username}`} className="thread-peer">
+                    <Avatar user={activeConversation.peer} size={38} />
+                    <div>
+                      <b>
+                        {activeConversation.peer.display_name}
+                        <UserBadges user={activeConversation.peer} compact />
+                      </b>
+                      <small>@{activeConversation.peer.username}</small>
+                    </div>
+                  </Link>
+                )
               )}
             </header>
 
@@ -346,34 +478,170 @@ export function MessagesPage() {
               ) : (
                 messages.map((msg) => {
                   const mine = msg.sender.id === me?.id;
+                  const sharedMedia = msg.shared_post?.media?.[0];
+                  const reactions = msg.reactions || [];
+                  const grouped = reactions.reduce<Record<string, { emoji: string; count: number; mine: boolean; users: string[] }>>((acc, item) => {
+                    const entry = acc[item.emoji] || { emoji: item.emoji, count: 0, mine: false, users: [] };
+                    entry.count += 1;
+                    if (item.user_id === me?.id) entry.mine = true;
+                    entry.users.push(item.display_name || item.username);
+                    acc[item.emoji] = entry;
+                    return acc;
+                  }, {});
+                  const reactionGroups = Object.values(grouped);
+                  const pickerOpen = reactingMsgId === msg.id;
+
                   return (
-                    <div key={msg.id} className={`message-row ${mine ? 'mine' : 'theirs'}`}>
+                    <div
+                      key={msg.id}
+                      className={`message-row ${mine ? 'mine' : 'theirs'} ${reactionGroups.length ? 'has-reactions' : ''}`}
+                    >
                       {!mine && <Avatar user={msg.sender} size={28} />}
-                      <div className="message-bubble">
-                        {msg.media_url && (
-                          <a href={msg.media_url} target="_blank" rel="noreferrer" className="message-media-link">
-                            <img src={msg.media_url} alt="Ảnh đính kèm" className="message-media" loading="lazy" />
-                          </a>
+                      <div className="message-bubble-wrap">
+                        <div className="message-bubble-line">
+                          <div className="message-bubble">
+                            {msg.shared_post ? (
+                              <Link to={`/posts/${msg.shared_post.id}`} className="shared-post-card">
+                                <div className="shared-post-head">
+                                  <Avatar user={msg.shared_post.author} size={22} />
+                                  <b>
+                                    @{msg.shared_post.author.username}
+                                    <UserBadges user={msg.shared_post.author} compact />
+                                  </b>
+                                </div>
+                                {sharedMedia && (
+                                  <div className="shared-post-media">
+                                    {sharedMedia.mime_type.startsWith('video/') ? (
+                                      <div className="shared-post-video-placeholder">
+                                        <Clapperboard size={18} />
+                                        <span>{msg.shared_post.is_short ? 'Short video' : 'Video'}</span>
+                                      </div>
+                                    ) : (
+                                      <img src={resolveMediaUrl(sharedMedia.url)} alt="Bài viết được chia sẻ" loading="lazy" />
+                                    )}
+                                  </div>
+                                )}
+                                {msg.shared_post.content && (
+                                  <p className="shared-post-excerpt">{msg.shared_post.content}</p>
+                                )}
+                                <small className="shared-post-cta">Xem bài viết →</small>
+                              </Link>
+                            ) : msg.shared_post_id ? (
+                              <div className="shared-post-unavailable">Bài viết này không còn khả dụng.</div>
+                            ) : null}
+                            {msg.media_url && (
+                              <a href={resolveMediaUrl(msg.media_url)} target="_blank" rel="noreferrer" className="message-media-link">
+                                <img src={resolveMediaUrl(msg.media_url)} alt="Ảnh đính kèm" className="message-media" loading="lazy" />
+                              </a>
+                            )}
+                            {msg.content && <p>{msg.content}</p>}
+                            <small className="message-time">
+                              {new Date(msg.created_at).toLocaleTimeString('vi-VN', {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                              {mine && msg.read_at ? ' · Đã xem' : ''}
+                            </small>
+                          </div>
+
+                          <div className={`message-react-anchor ${pickerOpen ? 'open' : ''}`}>
+                            <button
+                              type="button"
+                              className="message-react-trigger"
+                              aria-label="Thả cảm xúc cho tin nhắn"
+                              title="Thả cảm xúc"
+                              onClick={() => {
+                                if (pickerOpen) {
+                                  setReactingMsgId(null);
+                                  setShowExtraReacts(false);
+                                } else {
+                                  setReactingMsgId(msg.id);
+                                  setShowExtraReacts(false);
+                                }
+                              }}
+                            >
+                              <SmilePlus size={16} />
+                            </button>
+                            {pickerOpen && (
+                              <div className={`message-react-bar ${mine ? 'align-left' : 'align-right'}`} role="menu" aria-label="Chọn biểu tượng cảm xúc">
+                                <div className="message-react-quick">
+                                  {QUICK_REACTIONS.map((emoji) => (
+                                    <button
+                                      key={emoji}
+                                      type="button"
+                                      className={grouped[emoji]?.mine ? 'selected' : ''}
+                                      onClick={() => toggleReaction(msg.id, emoji)}
+                                      aria-label={`Thả ${emoji}`}
+                                    >
+                                      {emoji}
+                                    </button>
+                                  ))}
+                                  <button
+                                    type="button"
+                                    className="react-more-btn"
+                                    onClick={() => setShowExtraReacts((v) => !v)}
+                                    title="Thêm cảm xúc"
+                                    aria-label="Thêm cảm xúc"
+                                  >
+                                    {showExtraReacts ? '−' : '+'}
+                                  </button>
+                                </div>
+                                {showExtraReacts && (
+                                  <div className="message-react-extra">
+                                    {EXTRA_REACTIONS.map((emoji) => (
+                                      <button
+                                        key={emoji}
+                                        type="button"
+                                        className={grouped[emoji]?.mine ? 'selected' : ''}
+                                        onClick={() => toggleReaction(msg.id, emoji)}
+                                        aria-label={`Thả ${emoji}`}
+                                      >
+                                        {emoji}
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {reactionGroups.length > 0 && (
+                          <div className={`message-reactions-row ${mine ? 'mine' : 'theirs'}`}>
+                            {reactionGroups.map((group) => (
+                              <button
+                                key={group.emoji}
+                                type="button"
+                                className={`message-reaction-pill ${group.mine ? 'mine-reacted' : ''}`}
+                                onClick={() => toggleReaction(msg.id, group.emoji)}
+                                title={group.users.join(', ')}
+                              >
+                                <span>{group.emoji}</span>
+                                {group.count > 1 && <small>{group.count}</small>}
+                              </button>
+                            ))}
+                          </div>
                         )}
-                        {msg.content && <p>{msg.content}</p>}
-                        <small className="message-time">
-                          {new Date(msg.created_at).toLocaleTimeString('vi-VN', {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                          {mine && msg.read_at ? ' · Đã xem' : ''}
-                        </small>
                       </div>
                     </div>
                   );
                 })
+              )}
+              {kmaiWaiting && (
+                <div className="kmai-thinking-row" role="status">
+                  <Sparkles size={14} className="spin-slow" />
+                  <span>KMAI đang soạn câu trả lời...</span>
+                </div>
               )}
               <div ref={threadEndRef} />
             </div>
 
             {activeConversation?.peer.role === 'admin' && me?.role !== 'admin' ? (
               <div className="thread-readonly-notice" role="status">
-                Tài khoản quản trị viên chỉ gửi tin nhắn đi và không nhận tin nhắn phản hồi.
+                <span>Tài khoản quản trị viên chỉ gửi tin nhắn đi và không nhận tin nhắn phản hồi.</span>
+                <Link to="/settings?report=1" className="secondary-btn">
+                  <Flag size={14} /> Gửi báo cáo / hỗ trợ trong Cài đặt
+                </Link>
               </div>
             ) : (
               <form className="thread-composer" onSubmit={sendText}>
@@ -394,11 +662,13 @@ export function MessagesPage() {
                 >
                   <ImageIcon size={20} />
                 </button>
+                <EmojiPicker onSelect={insertEmoji} disabled={sending} />
                 <input
+                  ref={msgInputRef}
                   type="text"
                   value={text}
                   onChange={(event) => setText(event.target.value)}
-                  placeholder="Nhắn tin..."
+                  placeholder={isKmaiChat ? 'Hỏi KMAI bất cứ điều gì...' : 'Nhập tin nhắn...'}
                   maxLength={2000}
                   disabled={sending}
                 />
@@ -424,7 +694,7 @@ export function MessagesPage() {
               <input
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}
-                placeholder="Tìm người dùng..."
+                placeholder="Tìm người dùng để nhắn tin..."
                 autoFocus
               />
             </div>
@@ -443,7 +713,10 @@ export function MessagesPage() {
                   >
                     <Avatar user={person} size={40} />
                     <div>
-                      <b>{person.display_name}</b>
+                      <b>
+                        {person.display_name}
+                        <UserBadges user={person} compact />
+                      </b>
                       <small>@{person.username}</small>
                     </div>
                   </button>

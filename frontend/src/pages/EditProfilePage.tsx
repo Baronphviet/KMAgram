@@ -123,19 +123,19 @@ export function EditProfilePage() {
           <div className="form-grid">
             <label>
               Tên hiển thị
-              <input name="display_name" defaultValue={user.display_name} required maxLength={80} />
+              <input name="display_name" defaultValue={user.display_name} required maxLength={80} placeholder="Nhập tên hiển thị của bạn" />
             </label>
             <label>
               Username
-              <input name="username" defaultValue={user.username} required minLength={3} maxLength={30} />
+              <input name="username" defaultValue={user.username} required minLength={3} maxLength={30} placeholder="Nhập username (chỉ chữ, số, . và _)" />
             </label>
             <label className="full">
               Giới thiệu
-              <textarea name="bio" rows={4} maxLength={500} defaultValue={user.bio || ''} />
+              <textarea name="bio" rows={4} maxLength={500} defaultValue={user.bio || ''} placeholder="Viết vài dòng giới thiệu về bạn..." />
             </label>
             <label className="full">
               Website
-              <input name="website" defaultValue={user.website || ''} placeholder="https://..." />
+              <input name="website" defaultValue={user.website || ''} placeholder="Nhập liên kết trang web (VD: https://example.com)" />
             </label>
           </div>
           {error && <p className="form-error action-feedback" role="alert">{error}</p>}

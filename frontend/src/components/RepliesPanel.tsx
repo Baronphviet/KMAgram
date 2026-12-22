@@ -1,22 +1,28 @@
 import { formatDistanceToNowStrict } from 'date-fns';
 import { vi } from 'date-fns/locale';
-import { Check, CornerDownRight, Heart, LoaderCircle, Pencil, Send, Trash2, X } from 'lucide-react';
+import { Check, CornerDownRight, Heart, LoaderCircle, Pencil, Send, Sparkles, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../App';
 import type { Page, Reply } from '../types';
+import { openKmaiChat } from '../utils/kmai';
 import { Avatar } from './Avatar';
-import { RichText } from './RichText';
+import { LinkPreviewCard } from './LinkPreviewCard';
+import { MentionTextarea } from './MentionTextarea';
+import { extractFirstUrl, RichText } from './RichText';
+import { UserBadges } from './UserBadges';
 
 type Props = {
   postId: string;
   authorUsername: string;
+  highlightReplyId?: string | null;
   onCountChange: (change: number) => void;
 };
 
-export function RepliesPanel({ postId, authorUsername, onCountChange }: Props) {
+export function RepliesPanel({ postId, authorUsername, highlightReplyId, onCountChange }: Props) {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [replies, setReplies] = useState<Reply[]>([]);
   const [content, setContent] = useState('');
   const [replyingTo, setReplyingTo] = useState<Reply | null>(null);
@@ -24,8 +30,11 @@ export function RepliesPanel({ postId, authorUsername, onCountChange }: Props) {
   const [editingContent, setEditingContent] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [kmaiWaiting, setKmaiWaiting] = useState(false);
   const [error, setError] = useState('');
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const replyRefs = useRef<Map<string, HTMLElement>>(new Map());
+  const pollTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -35,6 +44,73 @@ export function RepliesPanel({ postId, authorUsername, onCountChange }: Props) {
       .finally(() => active && setLoading(false));
     return () => { active = false; };
   }, [postId]);
+
+  useEffect(() => {
+    if (!highlightReplyId || loading) return;
+    const el = replyRefs.current.get(highlightReplyId);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [highlightReplyId, loading, replies.length]);
+
+  useEffect(() => {
+    const onLiveReply = (event: Event) => {
+      const detail = (event as CustomEvent<{ post_id: string; reply: Reply }>).detail;
+      if (!detail || detail.post_id !== postId || !detail.reply) return;
+      setReplies((current) => {
+        if (current.some((item) => item.id === detail.reply.id)) return current;
+        onCountChange(1);
+        return [...current, detail.reply];
+      });
+      if (detail.reply.author?.is_bot || detail.reply.author?.username?.toLowerCase() === 'kmai') {
+        setKmaiWaiting(false);
+        if (pollTimerRef.current) {
+          window.clearInterval(pollTimerRef.current);
+          pollTimerRef.current = null;
+        }
+      }
+    };
+    window.addEventListener('kma:reply-created', onLiveReply);
+    return () => {
+      window.removeEventListener('kma:reply-created', onLiveReply);
+      if (pollTimerRef.current) window.clearInterval(pollTimerRef.current);
+    };
+  }, [postId, onCountChange]);
+
+  const startKmaiPollingFallback = (knownCount: number) => {
+    if (pollTimerRef.current) window.clearInterval(pollTimerRef.current);
+    let ticks = 0;
+    pollTimerRef.current = window.setInterval(() => {
+      ticks += 1;
+      api<Page<Reply>>(`/posts/${postId}/replies?limit=100`)
+        .then((data) => {
+          setReplies((current) => {
+            const added = data.items.filter((item) => !current.some((c) => c.id === item.id));
+            if (added.length > 0) {
+              onCountChange(added.length);
+              const gotBot = added.some((item) => item.author?.is_bot || item.author?.username === 'kmai');
+              if (gotBot || data.items.length > knownCount) {
+                setKmaiWaiting(false);
+                if (pollTimerRef.current) {
+                  window.clearInterval(pollTimerRef.current);
+                  pollTimerRef.current = null;
+                }
+              }
+              return data.items;
+            }
+            return current;
+          });
+        })
+        .catch(() => undefined);
+      if (ticks >= 12) {
+        setKmaiWaiting(false);
+        if (pollTimerRef.current) {
+          window.clearInterval(pollTimerRef.current);
+          pollTimerRef.current = null;
+        }
+      }
+    }, 2000);
+  };
 
   const createReply = async () => {
     if (!content.trim() || busy) return;
@@ -47,10 +123,15 @@ export function RepliesPanel({ postId, authorUsername, onCountChange }: Props) {
           parent_id: replyingTo ? (replyingTo.parent_id || replyingTo.id) : null,
         }),
       });
-      setReplies((current) => [...current, created]);
+      const nextCount = replies.length + 1;
+      setReplies((current) => (current.some((item) => item.id === created.id) ? current : [...current, created]));
       setContent('');
       setReplyingTo(null);
       onCountChange(1);
+      if (created.kmai_triggered) {
+        setKmaiWaiting(true);
+        startKmaiPollingFallback(nextCount);
+      }
     } catch (reason) { setError((reason as Error).message); }
     finally { setBusy(false); }
   };
@@ -121,12 +202,48 @@ export function RepliesPanel({ postId, authorUsername, onCountChange }: Props) {
     const editing = editingId === reply.id;
     const edited = reply.updated_at !== reply.created_at;
     const likesCount = reply.likes_count || 0;
+    const isHighlighted = highlightReplyId === reply.id;
+    const isBot = Boolean(reply.author.is_bot || reply.author.username.toLowerCase() === 'kmai');
+    const firstUrl = extractFirstUrl(reply.content);
     return (
-      <article className={`reply-item ${nested ? 'nested' : ''}`} key={reply.id}>
-        <Link to={`/${reply.author.username}`}><Avatar user={reply.author} size={nested ? 26 : 32} /></Link>
+      <article
+        className={`reply-item ${nested ? 'nested' : ''} ${isHighlighted ? 'highlighted' : ''} ${isBot ? 'ai-reply' : ''}`}
+        key={reply.id}
+        ref={(el) => {
+          if (el) replyRefs.current.set(reply.id, el);
+          else replyRefs.current.delete(reply.id);
+        }}
+      >
+        {isBot ? (
+          <button
+            type="button"
+            className="kmai-avatar-btn"
+            onClick={() => openKmaiChat(navigate).catch(() => undefined)}
+            title="Chat với KMAI"
+          >
+            <Avatar user={reply.author} size={nested ? 26 : 32} />
+          </button>
+        ) : (
+          <Link to={`/${reply.author.username}`}><Avatar user={reply.author} size={nested ? 26 : 32} /></Link>
+        )}
         <div className="reply-body">
           <div className="reply-meta">
-            <Link to={`/${reply.author.username}`}>{reply.author.username}</Link>
+            {isBot ? (
+              <button
+                type="button"
+                className="reply-author-link kmai-name-btn"
+                onClick={() => openKmaiChat(navigate).catch(() => undefined)}
+                title="Mở khung chat KMAI"
+              >
+                {reply.author.username}
+                <UserBadges user={reply.author} compact />
+              </button>
+            ) : (
+              <Link to={`/${reply.author.username}`} className="reply-author-link">
+                {reply.author.username}
+                <UserBadges user={reply.author} compact />
+              </Link>
+            )}
             <span>{formatDistanceToNowStrict(new Date(reply.created_at), { addSuffix: true, locale: vi })}</span>
             {edited && <span>· đã sửa</span>}
             {user?.id === reply.author.id && !editing && (
@@ -138,13 +255,14 @@ export function RepliesPanel({ postId, authorUsername, onCountChange }: Props) {
           </div>
           {editing ? (
             <div className="reply-editor">
-              <textarea autoFocus value={editingContent} maxLength={500} onChange={(event) => setEditingContent(event.target.value)} />
+              <textarea autoFocus value={editingContent} maxLength={500} placeholder="Chỉnh sửa bình luận..." onChange={(event) => setEditingContent(event.target.value)} />
               <button onClick={() => saveReply(reply.id)} disabled={busy || !editingContent.trim()} aria-label="Lưu"><Check /></button>
               <button onClick={() => setEditingId(null)} aria-label="Hủy"><X /></button>
             </div>
           ) : (
             <>
               <p><RichText text={reply.content} /></p>
+              {firstUrl && <LinkPreviewCard url={firstUrl} compact />}
               <div className="reply-actions-bar">
                 <button
                   type="button"
@@ -183,18 +301,17 @@ export function RepliesPanel({ postId, authorUsername, onCountChange }: Props) {
       )}
       <div className="reply-composer">
         {user && <Avatar user={user} size={32} />}
-        <div>
-          <textarea
-            ref={inputRef}
+        <div className="reply-composer-input">
+          <MentionTextarea
+            textareaRef={inputRef}
             value={content}
-            onChange={(event) => setContent(event.target.value.slice(0, 500))}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.shiftKey) {
-                event.preventDefault(); createReply();
-              }
-            }}
-            placeholder={replyingTo ? `Trả lời @${replyingTo.author.username}...` : `Trả lời @${authorUsername}...`}
+            onChange={(next) => setContent(next.slice(0, 500))}
+            onSubmitShortcut={createReply}
+            placeholder={replyingTo ? `Trả lời @${replyingTo.author.username}... (gõ @ để gọi bạn bè hoặc @KMAI)` : `Trả lời @${authorUsername}... (gõ @ để nhắc tên hoặc @KMAI)`}
             rows={1}
+            maxLength={500}
+            includeAi={true}
+            disabled={busy}
           />
           <span>{content.length}/500</span>
         </div>
@@ -203,11 +320,18 @@ export function RepliesPanel({ postId, authorUsername, onCountChange }: Props) {
         </button>
       </div>
 
+      {kmaiWaiting && (
+        <div className="kmai-thinking-row" role="status">
+          <Sparkles size={14} className="spin-slow" />
+          <span>KMAI đang suy nghĩ và soạn phản hồi công khai...</span>
+        </div>
+      )}
+
       {error && <p className="reply-error">{error}</p>}
       {loading ? (
         <div className="replies-loading"><LoaderCircle className="spin" /> Đang tải bình luận...</div>
       ) : replies.length === 0 ? (
-        <div className="replies-empty"><b>Chưa có bình luận</b><span>Hãy bắt đầu cuộc trò chuyện.</span></div>
+        <div className="replies-empty"><b>Chưa có bình luận</b><span>Hãy bắt đầu cuộc trò chuyện hoặc thử gọi @KMAI.</span></div>
       ) : (
         <div className="reply-list">
           {rootReplies.map((reply) => {

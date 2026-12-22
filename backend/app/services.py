@@ -6,7 +6,6 @@ from sqlalchemy import func, or_, select, union
 from sqlalchemy.orm import Session, selectinload
 
 from app.config import settings
-from app.realtime import push_to_user_sync
 from app.models import (
     Bookmark,
     Follow,
@@ -23,6 +22,7 @@ from app.models import (
     UserBlock,
     UserStatus,
 )
+from app.realtime import push_to_user_sync
 from app.schemas import MediaOut, PostOut, ReplyOut, UserMe, UserPublic, UserSummary
 from app.security import create_token
 
@@ -96,6 +96,8 @@ def user_public(db: Session, user: User, viewer: User | None = None, include_ema
     }
     if include_email:
         values["email"] = user.email
+        values["email_verified"] = bool(user.email_verified)
+        values["preferred_language"] = user.preferred_language or "vi"
         values["ai_assistant_enabled"] = user.ai_assistant_enabled
         values["has_google_api_key"] = bool(user.google_api_key_encrypted)
         return UserMe(**values)
@@ -116,7 +118,13 @@ def post_query(viewer: User | None = None):
     return query
 
 
-def reply_out(db: Session, reply: Reply, viewer: User | None = None) -> ReplyOut:
+def reply_out(
+    db: Session,
+    reply: Reply,
+    viewer: User | None = None,
+    *,
+    kmai_triggered: bool = False,
+) -> ReplyOut:
     likes = db.scalar(select(func.count()).select_from(ReplyLike).where(ReplyLike.reply_id == reply.id)) or 0
     liked = bool(viewer and db.get(ReplyLike, {"user_id": viewer.id, "reply_id": reply.id}))
     return ReplyOut(
@@ -127,17 +135,40 @@ def reply_out(db: Session, reply: Reply, viewer: User | None = None) -> ReplyOut
         author=user_summary(reply.author),
         likes_count=likes,
         liked=liked,
+        kmai_triggered=kmai_triggered,
         created_at=reply.created_at,
         updated_at=reply.updated_at,
     )
 
 
-def notify_mentions(db: Session, actor: User, content: str, post_id: uuid.UUID, exclude_ids: set[uuid.UUID] | None = None):
+def notify_mentions(
+    db: Session,
+    actor: User,
+    content: str,
+    post_id: uuid.UUID,
+    *,
+    reply_id: uuid.UUID | None = None,
+    context: str = "post",
+    exclude_ids: set[uuid.UUID] | None = None,
+) -> set[uuid.UUID]:
     usernames = {match.lower() for match in MENTION_RE.findall(content or "")}
+    usernames.discard("kmai")
     if not usernames:
-        return
-    users = db.scalars(select(User).where(User.username.in_(usernames), User.status == UserStatus.ACTIVE)).all()
+        return set()
+    users = db.scalars(
+        select(User).where(
+            User.username.in_(usernames),
+            User.status == UserStatus.ACTIVE,
+            ~User.is_bot,
+        )
+    ).all()
     skip = exclude_ids or set()
+    message = (
+        f"@{actor.username} đã nhắc đến bạn trong một bình luận"
+        if context == "reply"
+        else f"@{actor.username} đã nhắc đến bạn trong một bài viết"
+    )
+    notified: set[uuid.UUID] = set()
     for target in users:
         if target.id == actor.id or target.id in skip or is_blocked_between(db, actor.id, target.id):
             continue
@@ -145,10 +176,13 @@ def notify_mentions(db: Session, actor: User, content: str, post_id: uuid.UUID, 
             db,
             target.id,
             actor,
-            NotificationType.REPLY,
-            f"@{actor.username} đã nhắc đến bạn trong một cuộc trò chuyện",
+            NotificationType.MENTION,
+            message,
             post_id=post_id,
+            reply_id=reply_id,
         )
+        notified.add(target.id)
+    return notified
 
 
 def post_out(db: Session, post: Post, viewer: User | None = None) -> PostOut:
@@ -190,6 +224,7 @@ def notify(
     message: str,
     post_id: uuid.UUID | None = None,
     target_user_id: uuid.UUID | None = None,
+    reply_id: uuid.UUID | None = None,
 ):
     if recipient_id == actor.id:
         return
@@ -200,6 +235,7 @@ def notify(
             type=notification_type,
             message=message,
             post_id=post_id,
+            reply_id=reply_id,
             target_user_id=target_user_id,
         )
     )
@@ -210,6 +246,7 @@ def notify(
             "notification_type": notification_type.value,
             "message": message,
             "post_id": str(post_id) if post_id else None,
+            "reply_id": str(reply_id) if reply_id else None,
             "target_user_id": str(target_user_id) if target_user_id else None,
             "actor": user_summary(actor).model_dump(mode="json"),
         },

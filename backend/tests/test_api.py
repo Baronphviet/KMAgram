@@ -10,7 +10,7 @@ from app.image_authenticity import ImageAuthenticityResult, ImageAuthenticityUna
 from app.models import Media, Post, Reply, Repost, User, UserRole
 from app.routers import ai as ai_router
 from app.routers import media as media_router
-from tests.conftest import TestingSession
+from tests.conftest import TestingSession, register_user
 
 
 def test_register_login_and_profile(client, registered):
@@ -97,16 +97,7 @@ def test_post_reply_like_bookmark_and_feed(client, registered):
 
 def test_follow_and_notification(client, registered):
     _, first_headers = registered
-    second = client.post(
-        "/api/v1/auth/register",
-        json={
-            "email": "linh@example.com",
-            "username": "linh.tran",
-            "display_name": "Linh Tran",
-            "password": "Password123!",
-        },
-    ).json()
-    second_headers = {"Authorization": f"Bearer {second['access_token']}"}
+    second, second_headers = register_user(client, "linh@example.com", "linh.tran", "Linh Tran")
 
     followed = client.post(f"/api/v1/users/{second['user']['id']}/follow", headers=first_headers)
     assert followed.status_code == 201
@@ -413,18 +404,10 @@ def test_admin_moderates_report(client, registered):
         admin.role = UserRole.ADMIN
         db.commit()
 
-    other = client.post(
-        "/api/v1/auth/register",
-        json={
-            "email": "other@example.com",
-            "username": "other.user",
-            "display_name": "Other User",
-            "password": "Password123!",
-        },
-    ).json()
+    other, other_headers = register_user(client, "other@example.com", "other.user", "Other User")
     report = client.post(
         "/api/v1/reports",
-        headers={"Authorization": f"Bearer {other['access_token']}"},
+        headers=other_headers,
         json={"user_id": first["user"]["id"], "reason": "spam"},
     )
     assert report.status_code == 201, report.text

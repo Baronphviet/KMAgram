@@ -47,7 +47,7 @@ export function ModerationActions({ target, onRemoved }: {
       {target.kind === 'users' && (
         <label>
           Lý do (tùy chọn)
-          <input value={reason} onChange={(event) => setReason(event.target.value)} maxLength={500} disabled={busy || self} />
+          <input value={reason} onChange={(event) => setReason(event.target.value)} maxLength={500} disabled={busy || self} placeholder="Nhập lý do xử lý (không bắt buộc)..." />
         </label>
       )}
       <div>
@@ -69,7 +69,7 @@ export function ModerationActions({ target, onRemoved }: {
       {busy && <p role="status">Đang xử lý...</p>}
       {message && <p className="form-success" role="status">{message}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
-      {self && <small>Bạn không thể tự vô hiệu hóa, khóa hoặc xóa tài khoản quản trị viên duy nhất.</small>}
+      {self && <small>Bạn không thể tự vô hiệu hóa, khóa hoặc xóa chính tài khoản của mình tại đây.</small>}
     </div>
   );
 }

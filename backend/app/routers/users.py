@@ -7,8 +7,20 @@ from sqlalchemy.orm import Session
 from app.api_key_crypto import encrypt_api_key
 from app.database import get_db
 from app.deps import get_current_user, get_optional_user, pagination
+from app.kmai_service import KMAI_USERNAME
 from app.models import Follow, FollowRequest, NotificationType, User, UserBlock, UserRole, UserStatus
-from app.schemas import FollowRequestList, FollowRequestOut, Message, UserCreate, UserList, UserMe, UserPublic, UserUpdate
+from app.routers.auth import verify_and_consume_otp
+from app.routers.moderation import ensure_min_admins_guard
+from app.schemas import (
+    FollowRequestList,
+    FollowRequestOut,
+    Message,
+    UserCreate,
+    UserList,
+    UserMe,
+    UserPublic,
+    UserUpdate,
+)
 from app.security import hash_password
 from app.services import blocked_ids_subquery, is_blocked_between, notify, user_public, user_summary
 
@@ -18,13 +30,17 @@ router = APIRouter(prefix="/users", tags=["User"])
 @router.post("", response_model=UserMe, status_code=status.HTTP_201_CREATED)
 def create_account(data: UserCreate, db: Session = Depends(get_db)):
     username, email = data.username.lower(), data.email.lower()
+    if username == KMAI_USERNAME:
+        raise HTTPException(status_code=409, detail="Username này đã được hệ thống sử dụng.")
     if db.scalar(select(User).where(or_(User.username == username, User.email == email))):
         raise HTTPException(status_code=409, detail="Email or username already exists")
+    verify_and_consume_otp(db, email, "register", data.verification_code)
     user = User(
         username=username,
         email=email,
         display_name=data.display_name.strip(),
         password_hash=hash_password(data.password),
+        email_verified=True,
     )
     db.add(user)
     db.commit()
@@ -48,6 +64,7 @@ def suggest_users(
     blocked_ids = select(blocked_ids_subquery(viewer.id).c[0])
     condition = (
         User.status == UserStatus.ACTIVE,
+        ~User.is_bot,
         User.id != viewer.id,
         User.id.not_in(following_ids),
         User.id.not_in(blocked_ids),
@@ -68,11 +85,23 @@ def update_me(data: UserUpdate, user: User = Depends(get_current_user), db: Sess
         secret = values.pop("google_api_key")
         api_key = secret.get_secret_value().strip() if secret else ""
         user.google_api_key_encrypted = encrypt_api_key(api_key) if api_key else None
-    if "username" in values:
-        values["username"] = values["username"].lower()
-        exists = db.scalar(select(User).where(User.username == values["username"], User.id != user.id))
+    if "username" in values and values["username"] is not None:
+        values["username"] = values["username"].strip().lower()
+        if values["username"] == KMAI_USERNAME:
+            raise HTTPException(status_code=409, detail="Username này đã được hệ thống sử dụng.")
+        exists = db.scalar(
+            select(User).where(func.lower(User.username) == values["username"], User.id != user.id)
+        )
         if exists:
-            raise HTTPException(status_code=409, detail="Username already exists")
+            raise HTTPException(status_code=409, detail="Tên đăng nhập (username) này đã tồn tại.")
+    if "website" in values:
+        raw_site = (values["website"] or "").strip()
+        if not raw_site:
+            values["website"] = None
+        elif not raw_site.lower().startswith(("http://", "https://")):
+            values["website"] = f"https://{raw_site}"
+        else:
+            values["website"] = raw_site
     for key, value in values.items():
         setattr(user, key, value)
     db.commit()
@@ -83,9 +112,7 @@ def update_me(data: UserUpdate, user: User = Depends(get_current_user), db: Sess
 @router.delete("/me", response_model=Message)
 def deactivate_me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     if user.role == UserRole.ADMIN:
-        raise HTTPException(
-            status_code=403, detail="Không thể vô hiệu hóa tài khoản quản trị viên duy nhất"
-        )
+        ensure_min_admins_guard(db, user, check_active=True)
     user.status = UserStatus.DEACTIVATED
     db.commit()
     return Message(message="Account deactivated; logging in will reactivate it")
@@ -166,7 +193,13 @@ def get_profile(
     viewer: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
-    user = db.scalar(select(User).where(User.username == username.lower(), User.status == UserStatus.ACTIVE))
+    user = db.scalar(
+        select(User).where(
+            func.lower(User.username) == username.strip().lower(),
+            User.status == UserStatus.ACTIVE,
+            ~User.is_bot,
+        )
+    )
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     if viewer and viewer.id != user.id and db.get(UserBlock, {"blocker_id": user.id, "blocked_id": viewer.id}):

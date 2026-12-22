@@ -5,6 +5,7 @@ import type { Page, User } from '../types';
 import { Avatar } from './Avatar';
 import { Dialog } from './Dialog';
 import { Empty, Loading } from './States';
+import { UserBadges } from './UserBadges';
 
 export function UserListDialog({ title, path, onClose }: { title: string; path: string; onClose: () => void }) {
   const [page, setPage] = useState<Page<User>>({ items: [], total: 0, offset: 0, limit: 20 });
@@ -24,7 +25,7 @@ export function UserListDialog({ title, path, onClose }: { title: string; path: 
 
   return <Dialog title={title} onClose={onClose}>
     <div className="relation-list">{page.items.map((person) => <Link className="relation-row" key={person.id} to={`/${person.username}`} onClick={onClose}>
-      <Avatar user={person} size={42} /><span><b>{person.username}{person.is_verified && ' ✓'}</b><small>{person.display_name}</small></span>
+      <Avatar user={person} size={42} /><span><b>{person.username}<UserBadges user={person} compact /></b><small>{person.display_name}</small></span>
     </Link>)}</div>
     {busy && <Loading />}
     {error && <div className="action-feedback"><p className="form-error" role="alert">{error}</p><button className="secondary-btn" onClick={() => setRetry((value) => value + 1)}>Thử lại</button></div>}

@@ -4,6 +4,8 @@ import { CornerDownRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { ProfileReply } from '../types';
 import { Avatar } from './Avatar';
+import { RichText } from './RichText';
+import { UserBadges } from './UserBadges';
 
 export function ProfileReplyCard({ reply }: { reply: ProfileReply }) {
   const postAge = formatDistanceToNowStrict(new Date(reply.post.created_at), {
@@ -23,10 +25,10 @@ export function ProfileReplyCard({ reply }: { reply: ProfileReply }) {
         </Link>
         <div>
           <div className="profile-reply-meta">
-            <Link to={`/${reply.post.author.username}`}>@{reply.post.author.username}</Link>
+            <Link to={`/${reply.post.author.username}`}>@{reply.post.author.username}<UserBadges user={reply.post.author} compact /></Link>
             <span>{postAge}</span>
           </div>
-          <p>{reply.post.content}</p>
+          <p><RichText text={reply.post.content} /></p>
         </div>
       </div>
       <div className="profile-reply-answer">
@@ -36,10 +38,10 @@ export function ProfileReplyCard({ reply }: { reply: ProfileReply }) {
         </Link>
         <div>
           <div className="profile-reply-meta">
-            <Link to={`/${reply.author.username}`}>@{reply.author.username}</Link>
+            <Link to={`/${reply.author.username}`}>@{reply.author.username}<UserBadges user={reply.author} compact /></Link>
             <span>đã trả lời {replyAge}</span>
           </div>
-          <p>{reply.content}</p>
+          <p><RichText text={reply.content} /></p>
         </div>
       </div>
     </article>

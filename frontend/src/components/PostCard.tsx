@@ -1,24 +1,42 @@
 import { formatDistanceToNowStrict } from 'date-fns';
 import { vi } from 'date-fns/locale';
-import { Bookmark, ChevronLeft, ChevronRight, Heart, MessageCircle, MoreHorizontal, Pencil, Repeat2, Send, Shield, Trash2 } from 'lucide-react';
+import { Bookmark, ChevronLeft, ChevronRight, Heart, Languages, LoaderCircle, MessageCircle, MoreHorizontal, Pencil, Repeat2, Send, Shield, Trash2 } from 'lucide-react';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../App';
-import type { Post } from '../types';
+import type { AITranslateResponse, Post } from '../types';
+import { resolveMediaUrl } from '../utils/urls';
+import { playLikeSound, playRepostSound } from '../utils/sound';
 import { Avatar } from './Avatar';
-import { FeedVideo } from './FeedVideo';
-import { RepliesPanel } from './RepliesPanel';
 import { Dialog } from './Dialog';
-import { UserListDialog } from './UserListDialog';
-import { ReportDialog } from './ReportDialog';
-import { ModerationActions } from './ModerationActions';
+import { FeedVideo } from './FeedVideo';
+import { LinkPreviewCard } from './LinkPreviewCard';
 import { MediaDetailsDialog } from './MediaDetailsDialog';
-import { RichText } from './RichText';
+import { MentionTextarea } from './MentionTextarea';
+import { ModerationActions } from './ModerationActions';
+import { RepliesPanel } from './RepliesPanel';
+import { ReportDialog } from './ReportDialog';
+import { extractFirstUrl, RichText } from './RichText';
+import { SharePostDialog } from './SharePostDialog';
+import { UserBadges } from './UserBadges';
+import { UserListDialog } from './UserListDialog';
 
-export function PostCard({ initial, onDelete, onUpdate }: { initial: Post; onDelete?: (id: string) => void; onUpdate?: (post: Post) => void }) {
+export function PostCard({
+  initial,
+  onDelete,
+  onUpdate,
+  defaultRepliesOpen = false,
+  highlightReplyId = null,
+}: {
+  initial: Post;
+  onDelete?: (id: string) => void;
+  onUpdate?: (post: Post) => void;
+  defaultRepliesOpen?: boolean;
+  highlightReplyId?: string | null;
+}) {
   const [post, setPost] = useState(initial);
-  const [repliesOpen, setRepliesOpen] = useState(false);
+  const [repliesOpen, setRepliesOpen] = useState(defaultRepliesOpen);
   const [menu, setMenu] = useState(false);
   const { user } = useAuth();
   const [editing, setEditing] = useState(false);
@@ -29,14 +47,25 @@ export function PostCard({ initial, onDelete, onUpdate }: { initial: Post; onDel
   const [people, setPeople] = useState<'likes' | 'reposts' | null>(null);
   const [reporting, setReporting] = useState(false);
   const [moderating, setModerating] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const [removed, setRemoved] = useState(false);
   const [mediaDetails, setMediaDetails] = useState(false);
   const [activeSlide, setActiveSlide] = useState(0);
   const [heartBurst, setHeartBurst] = useState(false);
+  const [likePop, setLikePop] = useState(false);
+  const [repostPop, setRepostPop] = useState(false);
+  const [translating, setTranslating] = useState(false);
+  const [translation, setTranslation] = useState<AITranslateResponse | null>(null);
+  const [translationVisible, setTranslationVisible] = useState(false);
+  const [translateError, setTranslateError] = useState('');
   const mediaGridRef = useRef<HTMLDivElement>(null);
   const lastMediaTapRef = useRef(0);
   const burstTimerRef = useRef<number | null>(null);
+
   useEffect(() => { setPost(initial); }, [initial]);
+  useEffect(() => {
+    if (defaultRepliesOpen) setRepliesOpen(true);
+  }, [defaultRepliesOpen]);
   useEffect(() => () => {
     if (burstTimerRef.current) window.clearTimeout(burstTimerRef.current);
   }, []);
@@ -49,20 +78,38 @@ export function PostCard({ initial, onDelete, onUpdate }: { initial: Post; onDel
     setActiveSlide(next);
   };
 
-  const removeFromView = () => { setRemoved(true); onDelete?.(post.id); };
+  const removeFromView = () => {
+    setRemoved(true);
+    window.dispatchEvent(new CustomEvent('kma:post-deleted', { detail: post.id }));
+    onDelete?.(post.id);
+  };
   const savePost = async (event: FormEvent) => {
     event.preventDefault();
     if (busy || !draft.trim()) return;
     setBusy(true); setError('');
     try {
       const updated = await api<Post>(`/posts/${post.id}`, { method: 'PATCH', body: JSON.stringify({ content: draft.trim() }) });
-      setPost(updated); onUpdate?.(updated); setEditing(false); setMessage('Đã lưu bài viết.');
+      setPost(updated);
+      window.dispatchEvent(new CustomEvent('kma:post-updated', { detail: updated }));
+      onUpdate?.(updated);
+      setEditing(false); setTranslation(null); setTranslationVisible(false); setMessage('Đã lưu bài viết.');
     } catch (reason) { setError((reason as Error).message); }
     finally { setBusy(false); }
   };
 
   const toggle = async (kind: 'likes' | 'reposts' | 'bookmarks', active: boolean) => {
     const previous = post;
+    if (!active && kind === 'likes') {
+      setLikePop(false);
+      queueMicrotask(() => setLikePop(true));
+      window.setTimeout(() => setLikePop(false), 450);
+      playLikeSound();
+    } else if (!active && kind === 'reposts') {
+      setRepostPop(false);
+      queueMicrotask(() => setRepostPop(true));
+      window.setTimeout(() => setRepostPop(false), 450);
+      playRepostSound();
+    }
     setPost((current) => ({
       ...current,
       [kind === 'likes' ? 'liked' : kind === 'reposts' ? 'reposted' : 'bookmarked']: !active,
@@ -105,12 +152,34 @@ export function PostCard({ initial, onDelete, onUpdate }: { initial: Post; onDel
     finally { setBusy(false); }
   };
 
-  const ago = formatDistanceToNowStrict(new Date(post.created_at), { addSuffix: false, locale: vi });
-  const sharePost = async () => {
-    const url = `${window.location.origin}/posts/${post.id}`;
-    if (navigator.share) await navigator.share({ title: `Bài viết của @${post.author.username}`, text: post.content, url }).catch(() => null);
-    else await navigator.clipboard.writeText(url);
+  const handleTranslate = async () => {
+    if (translation && translationVisible) {
+      setTranslationVisible(false);
+      return;
+    }
+    if (translation && translation.target_language === (user?.preferred_language || 'vi')) {
+      setTranslationVisible(true);
+      return;
+    }
+    if (translating) return;
+    setTranslating(true);
+    setTranslateError('');
+    try {
+      const res = await api<AITranslateResponse>(`/ai/posts/${post.id}/translate`, {
+        method: 'POST',
+        body: JSON.stringify({ target_language: user?.preferred_language || 'vi' }),
+      });
+      setTranslation(res);
+      setTranslationVisible(true);
+    } catch (reason) {
+      setTranslateError((reason as Error).message);
+    } finally {
+      setTranslating(false);
+    }
   };
+
+  const ago = formatDistanceToNowStrict(new Date(post.created_at), { addSuffix: false, locale: vi });
+
   if (removed) return <p className="action-feedback" role="status">Bài viết đã được gỡ khỏi giao diện.</p>;
   return (
     <article className="post surface">
@@ -118,7 +187,8 @@ export function PostCard({ initial, onDelete, onUpdate }: { initial: Post; onDel
         <header className="post-meta">
           <Link to={`/${post.author.username}`} className="post-avatar"><Avatar user={post.author} size={34} /></Link>
           <Link to={`/${post.author.username}`} className="author">
-            {post.author.username}{post.author.is_verified && <i>✓</i>}
+            {post.author.username}
+            <UserBadges user={post.author} compact />
           </Link>
           <span className="post-dot">·</span><Link className="muted post-permalink" to={`/posts/${post.id}`}><time dateTime={post.created_at}>{ago}</time></Link>
           {post.updated_at !== post.created_at && <small className="muted">đã sửa</small>}
@@ -153,7 +223,7 @@ export function PostCard({ initial, onDelete, onUpdate }: { initial: Post; onDel
                 <FeedVideo key={media.id} src={media.url} label={`Video của ${post.author.display_name}`} />
               ) : (
                 <div key={media.id} className="post-image-frame" onTouchEnd={handleImageTouchEnd}>
-                  <img className="post-media" src={media.url} alt={`Bài viết của ${post.author.display_name}`} loading="lazy" />
+                  <img className="post-media" src={resolveMediaUrl(media.url)} alt={`Bài viết của ${post.author.display_name}`} loading="lazy" />
                 </div>
               ))}
             </div>
@@ -185,7 +255,7 @@ export function PostCard({ initial, onDelete, onUpdate }: { initial: Post; onDel
           </div>
         )}
         <div className="post-actions">
-          <button className={post.liked ? 'active-like' : ''} onClick={() => toggle('likes', post.liked)}>
+          <button className={`${post.liked ? 'active-like' : ''} ${likePop ? 'like-pop' : ''}`} onClick={() => toggle('likes', post.liked)}>
             <Heart fill={post.liked ? 'currentColor' : 'none'} /><span>{post.likes_count || ''}</span>
           </button>
           <button
@@ -196,10 +266,10 @@ export function PostCard({ initial, onDelete, onUpdate }: { initial: Post; onDel
           >
             <MessageCircle /><span>{post.replies_count || ''}</span>
           </button>
-          <button className={post.reposted ? 'active-repost' : ''} onClick={() => toggle('reposts', post.reposted)}>
+          <button className={`${post.reposted ? 'active-repost' : ''} ${repostPop ? 'repost-pop' : ''}`} onClick={() => toggle('reposts', post.reposted)}>
             <Repeat2 /><span>{post.reposts_count || ''}</span>
           </button>
-          <button onClick={sharePost} aria-label="Chia sẻ bài viết"><Send /></button>
+          <button onClick={() => setSharing(true)} aria-label="Chia sẻ bài viết" title="Chia sẻ"><Send /></button>
           <button className={`bookmark-action ${post.bookmarked ? 'active-bookmark' : ''}`} onClick={() => toggle('bookmarks', post.bookmarked)}>
             <Bookmark fill={post.bookmarked ? 'currentColor' : 'none'} />
           </button>
@@ -210,7 +280,31 @@ export function PostCard({ initial, onDelete, onUpdate }: { initial: Post; onDel
         </div>
         {error && !editing && <p className="form-error action-feedback" role="alert">{error}</p>}
         {message && <p className="form-success action-feedback" role="status">{message}</p>}
-        {post.content && <p className="post-content"><Link to={`/${post.author.username}`}>{post.author.username}</Link> <RichText text={post.content} /></p>}
+        {post.content && (() => {
+          const firstUrl = extractFirstUrl(post.content);
+          return (
+            <>
+              <p className="post-content"><Link to={`/${post.author.username}`}>{post.author.username}</Link> <RichText text={post.content} /></p>
+              {firstUrl && <LinkPreviewCard url={firstUrl} />}
+              <div className="post-translate-row">
+                <button type="button" className="post-translate-btn" onClick={handleTranslate} disabled={translating}>
+                  {translating ? <LoaderCircle size={13} className="spin" /> : <Languages size={13} />}
+                  <span>{translating ? 'Đang dịch...' : translationVisible ? 'Ẩn bản dịch' : 'Dịch bài viết'}</span>
+                </button>
+                {translateError && <small className="form-error">{translateError}</small>}
+              </div>
+              {translationVisible && translation && (
+                <div className="post-translation-box" role="status">
+                  <small>Bản dịch AI ({translation.target_language_label})</small>
+                  {translation.link_note && (
+                    <p className="translation-link-note">🔗 {translation.link_note}</p>
+                  )}
+                  <p><RichText text={translation.translated_content} /></p>
+                </div>
+              )}
+            </>
+          );
+        })()}
         {post.replies_count > 0 && !repliesOpen && (
           <button className="conversation-trigger" onClick={() => setRepliesOpen(true)}>
             Xem {post.replies_count} bình luận
@@ -220,6 +314,7 @@ export function PostCard({ initial, onDelete, onUpdate }: { initial: Post; onDel
           <RepliesPanel
             postId={post.id}
             authorUsername={post.author.username}
+            highlightReplyId={highlightReplyId}
             onCountChange={(change) => setPost((current) => ({
               ...current,
               replies_count: Math.max(0, current.replies_count + change),
@@ -227,12 +322,24 @@ export function PostCard({ initial, onDelete, onUpdate }: { initial: Post; onDel
           />
         )}
       </div>
+      {sharing && <SharePostDialog post={post} onClose={() => setSharing(false)} />}
       {people && <UserListDialog key={people} title={people === 'likes' ? 'Người thích bài viết' : 'Người đăng lại bài viết'} path={`/posts/${post.id}/${people}`} onClose={() => setPeople(null)} />}
       {mediaDetails && <MediaDetailsDialog media={post.media} onClose={() => setMediaDetails(false)} />}
       {reporting && <ReportDialog target={{ post_id: post.id }} onClose={() => setReporting(false)} onReported={() => { setReporting(false); setMessage('Đã gửi báo cáo cho quản trị viên.'); }} />}
       {moderating && <Dialog title="Kiểm duyệt bài viết" onClose={() => setModerating(false)}><ModerationActions target={{ kind: 'posts', id: post.id }} onRemoved={removeFromView} /></Dialog>}
       {editing && <Dialog title="Chỉnh sửa bài viết" onClose={() => setEditing(false)} busy={busy}><form className="feature-form" onSubmit={savePost}>
-        <label>Nội dung<textarea autoFocus value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={500} rows={5} required disabled={busy} /></label>
+        <label>Nội dung
+          <MentionTextarea
+            autoFocus
+            value={draft}
+            onChange={setDraft}
+            maxLength={500}
+            rows={5}
+            required
+            disabled={busy}
+            placeholder="Chỉnh sửa nội dung bài viết... (gõ @ để nhắc bạn bè)"
+          />
+        </label>
         <small>{draft.length}/500 ký tự · Chỉnh sửa nội dung văn bản</small>
         {error && <p className="form-error" role="alert">{error}</p>}
         <footer><button type="button" className="secondary-btn" disabled={busy} onClick={() => setEditing(false)}>Hủy</button><button className="primary-btn" disabled={busy || !draft.trim()}>{busy ? 'Đang lưu...' : 'Lưu thay đổi'}</button></footer>

@@ -3,7 +3,9 @@ import { useRef, useState } from 'react';
 import { api } from '../api';
 import { useAuth } from '../App';
 import type { Media, Post } from '../types';
+import { resolveMediaUrl } from '../utils/urls';
 import { Avatar } from './Avatar';
+import { MentionTextarea } from './MentionTextarea';
 
 const MAX_MEDIA = 10;
 const MAX_SHORT_SECONDS = 60;
@@ -110,14 +112,22 @@ export function Composer({ onCreated, variant = 'post' }: { onCreated: (post: Po
       <Avatar user={user} />
       <div className="composer-body">
         {isShort && <p className="short-upload-hint"><Video /> Chọn video dọc, tối đa 60 giây</p>}
-        <textarea value={content} onChange={(event) => setContent(event.target.value.slice(0, 500))} placeholder={isShort ? 'Viết chú thích cho short...' : 'Viết chú thích...'} rows={3} />
+        <MentionTextarea
+          value={content}
+          onChange={(next) => setContent(next.slice(0, 500))}
+          placeholder={isShort ? 'Viết chú thích cho short... (gõ @ để nhắc bạn bè)' : 'Bạn đang nghĩ gì? (gõ @ để nhắc bạn bè)'}
+          rows={3}
+          maxLength={500}
+          disabled={busy}
+          includeAi={false}
+        />
         {media.length > 0 && (
           <div className={`media-preview-grid ${media.length === 1 ? 'single' : ''}`}>
             {media.map((item) => (
               <div className="media-preview" key={item.id}>
                 {item.mime_type.startsWith('video/')
-                  ? <video src={item.url} controls playsInline preload="metadata" />
-                  : <img src={item.url} alt="Ảnh chuẩn bị đăng" />}
+                  ? <video src={resolveMediaUrl(item.url)} controls playsInline preload="metadata" />
+                  : <img src={resolveMediaUrl(item.url)} alt="Ảnh chuẩn bị đăng" />}
                 <button className="media-remove" onClick={() => removeMedia(item)} aria-label="Xóa tệp"><X /></button>
               </div>
             ))}

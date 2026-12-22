@@ -5,6 +5,8 @@ import { api } from '../api';
 import { useAuth } from '../App';
 import type { StoryGroup, StoryViewer as StoryViewerItem } from '../types';
 import { Avatar } from './Avatar';
+import { UserBadges } from './UserBadges';
+import { resolveMediaUrl } from '../utils/urls';
 
 const IMAGE_DURATION_MS = 5000;
 
@@ -157,7 +159,7 @@ export function StoryViewer({
           <Link to={`/${currentGroup.author.username}`} className="story-viewer-author" onClick={onClose}>
             <Avatar user={currentGroup.author} size={36} />
             <div>
-              <b>{currentGroup.author.username}</b>
+              <b>{currentGroup.author.username}<UserBadges user={currentGroup.author} compact /></b>
               <small>{formatRelative(currentStory.created_at)}</small>
             </div>
           </Link>
@@ -201,7 +203,7 @@ export function StoryViewer({
           {isVideo ? (
             <video
               key={currentStory.id}
-              src={currentStory.media_url}
+              src={resolveMediaUrl(currentStory.media_url)}
               autoPlay
               playsInline
               muted={muted}
@@ -219,7 +221,7 @@ export function StoryViewer({
               }}
             />
           ) : (
-            <img key={currentStory.id} src={currentStory.media_url} alt={currentStory.caption || 'Tin 24 giờ'} />
+            <img key={currentStory.id} src={resolveMediaUrl(currentStory.media_url)} alt={currentStory.caption || 'Tin 24 giờ'} />
           )}
 
           <button type="button" className="story-tap-zone prev" onClick={goPrev} aria-label="Tin trước">

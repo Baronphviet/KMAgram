@@ -20,6 +20,7 @@ services:
     env_file: .env
     environment:
       THREADS_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-threads}:${POSTGRES_PASSWORD:-threads}@db:5432/${POSTGRES_DB:-threads}
+      THREADS_MEDIA_BASE_URL: /uploads
       THREADS_IMAGE_MODEL_PATH: /models/best_model.pth
       HF_HOME: /root/.cache/huggingface
     command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
@@ -34,33 +35,30 @@ services:
         condition: service_healthy
 
   web:
-    build: ./frontend
-    environment:
-      VITE_API_URL: ${VITE_API_URL:-http://localhost:8000/api/v1}
-      VITE_PROXY_TARGET: http://api:8000
-    volumes:
-      - ./frontend:/app
-      - /app/node_modules
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: /api/v1
+    restart: unless-stopped
     ports:
-      - "5173:5173"
+      - "5173:80"
     depends_on:
       - api
 
   tunnel:
     image: cloudflare/cloudflared:latest
     profiles: ["tunnel"]
-    command: tunnel --no-autoupdate --url http://web:5173
-    depends_on:
-      - web
-
-  ngrok:
-    image: ngrok/ngrok:latest
-    profiles: ["ngrok"]
+    restart: unless-stopped
     environment:
-      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:-}
-    command: http --url=${NGROK_DOMAIN:-} web:5173
-    ports:
-      - "4040:4040"
+      CLOUDFLARE_TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        if [ -n "$$CLOUDFLARE_TUNNEL_TOKEN" ]; then
+          exec cloudflared tunnel --no-autoupdate run --token "$$CLOUDFLARE_TUNNEL_TOKEN"
+        else
+          exec cloudflared tunnel --no-autoupdate --url http://web:80
+        fi
     depends_on:
       - web
 

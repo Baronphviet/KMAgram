@@ -1,4 +1,4 @@
-import { Ban, Check, Grid3X3, Link as LinkIcon, MessageCircle, MoreHorizontal, Repeat2, Send, Settings, UserPlus, X } from 'lucide-react';
+import { Ban, Grid3X3, Link as LinkIcon, MessageCircle, MoreHorizontal, Repeat2, Send, Settings, UserPlus, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
@@ -11,6 +11,9 @@ import { Dialog } from '../components/Dialog';
 import { UserListDialog } from '../components/UserListDialog';
 import { ReportDialog } from '../components/ReportDialog';
 import { ModerationActions } from '../components/ModerationActions';
+import { UserBadges } from '../components/UserBadges';
+import { openKmaiChat } from '../utils/kmai';
+import { openExternalLink, resolveMediaUrl } from '../utils/urls';
 import type { Conversation, Page, Post, ProfileReply, User } from '../types';
 
 type ProfileTab = 'threads' | 'replies' | 'reposts';
@@ -44,6 +47,10 @@ export function ProfilePage() {
   const [blockBusy, setBlockBusy] = useState(false);
 
   useEffect(() => {
+    if (username?.toLowerCase() === 'kmai') {
+      openKmaiChat(navigate, true).catch(() => navigate('/messages', { replace: true }));
+      return;
+    }
     let active = true;
     setTab('threads');
     setProfileLoading(true);
@@ -53,9 +60,37 @@ export function ProfilePage() {
       .catch((reason) => active && setError((reason as Error).message))
       .finally(() => active && setProfileLoading(false));
     return () => { active = false; };
-  }, [username]);
+  }, [username, navigate]);
 
   useEffect(() => {
+    const onCreated = (event: Event) => {
+      const created = (event as CustomEvent<Post>).detail;
+      if (!created || !me || username?.toLowerCase() !== me.username.toLowerCase()) return;
+      if (tab === 'threads') {
+        setPosts((current) => (current.some((p) => p.id === created.id) ? current : [created, ...current]));
+      }
+      setProfile((prev) => (prev ? { ...prev, posts_count: prev.posts_count + 1 } : prev));
+    };
+    const onDeleted = (event: Event) => {
+      const deletedId = (event as CustomEvent<string>).detail;
+      if (!deletedId) return;
+      setPosts((current) => current.filter((item) => item.id !== deletedId));
+      setProfile((prev) =>
+        prev && me && username?.toLowerCase() === me.username.toLowerCase()
+          ? { ...prev, posts_count: Math.max(0, prev.posts_count - 1) }
+          : prev,
+      );
+    };
+    window.addEventListener('kma:post-created', onCreated);
+    window.addEventListener('kma:post-deleted', onDeleted);
+    return () => {
+      window.removeEventListener('kma:post-created', onCreated);
+      window.removeEventListener('kma:post-deleted', onDeleted);
+    };
+  }, [me, username, tab]);
+
+  useEffect(() => {
+    if (username?.toLowerCase() === 'kmai') return;
     let active = true;
     setContentLoading(true);
     setError('');
@@ -158,7 +193,7 @@ export function ProfilePage() {
       <div className="profile-title">
         <Avatar user={profile} size={150} />
         <div>
-          <div className="profile-identity"><h1>{profile.username}</h1>{profile.is_verified && <span className="verified"><Check size={11} /></span>}</div>
+          <div className="profile-identity"><h1>{profile.username}</h1><UserBadges user={profile} /></div>
           <div className="profile-buttons">
             {me?.id === profile.id
               ? <>
@@ -173,7 +208,7 @@ export function ProfilePage() {
                     <button className={profile.is_following || profile.has_pending_follow_request ? 'secondary-btn' : 'primary-btn wide'} onClick={toggleFollow} disabled={followingBusy}>
                       {profile.is_following ? 'Đang theo dõi' : profile.has_pending_follow_request ? 'Đã gửi yêu cầu' : <><UserPlus size={17} /> Theo dõi</>}
                     </button>
-                    {(profile.role !== 'admin' || me?.role === 'admin') && (
+                    {(profile.role !== 'admin' || me?.role === 'admin') && !profile.is_bot && (
                       <button className="secondary-btn" onClick={openChat} disabled={chatBusy}>
                         <Send size={15} /> Nhắn tin
                       </button>
@@ -195,7 +230,23 @@ export function ProfilePage() {
           </div>
           <div className="profile-copy"><b>{profile.display_name}</b>
             {profile.bio && <p className="profile-bio">{profile.bio}</p>}
-            {profile.website && <a href={profile.website} target="_blank" rel="noreferrer"><LinkIcon size={13} /> {profile.website.replace(/^https?:\/\//, '')}</a>}
+            {profile.website && (() => {
+              const safeUrl = /^https?:\/\//i.test(profile.website.trim())
+                ? profile.website.trim()
+                : `https://${profile.website.trim()}`;
+              return (
+                <a
+                  href={safeUrl}
+                  className="profile-website-link"
+                  onClick={(event) => {
+                    event.preventDefault();
+                    openExternalLink(safeUrl);
+                  }}
+                >
+                  <LinkIcon size={13} /> {safeUrl.replace(/^https?:\/\//i, '')}
+                </a>
+              );
+            })()}
           </div>
         </div>
       </div>
@@ -216,7 +267,7 @@ export function ProfilePage() {
     ) : (
       <div className="profile-grid">{posts.map((post) => (
         <button className={post.media.length ? 'profile-tile' : 'profile-tile text-tile'} key={`${tab}-${post.id}`} onClick={() => setSelectedPost(post)} aria-label={`Xem bài viết của ${post.author.username}`}>
-          {post.media[0]?.mime_type.startsWith('video/') ? <video src={post.media[0].url} muted playsInline preload="metadata" /> : post.media[0] ? <img src={post.media[0].url} alt="" loading="lazy" /> : <span>{post.content}</span>}
+          {post.media[0]?.mime_type.startsWith('video/') ? <video src={resolveMediaUrl(post.media[0].url)} muted playsInline preload="metadata" /> : post.media[0] ? <img src={resolveMediaUrl(post.media[0].url)} alt="" loading="lazy" /> : <span>{post.content}</span>}
           <i><HeartCount count={post.likes_count} /><MessageCircle /> {post.replies_count}</i>
         </button>
       ))}</div>

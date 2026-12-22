@@ -1,13 +1,14 @@
-import { Bell, Bookmark, Check, CheckCheck, FileText, Heart, MessageCircle, Repeat2, Trash2, UserPlus, X } from 'lucide-react';
+import { AtSign, Bell, Bookmark, Check, CheckCheck, FileText, Heart, MessageCircle, Repeat2, Trash2, UserPlus, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../App';
 import { Avatar } from '../components/Avatar';
 import { Empty, ErrorState, Loading } from '../components/States';
+import { UserBadges } from '../components/UserBadges';
 import type { FollowRequest, Notification, Page, Post } from '../types';
 
-const icons = { post: FileText, like: Heart, reply: MessageCircle, follow: UserPlus, repost: Repeat2, bookmark: Bookmark, moderation: Bell };
+const icons = { post: FileText, like: Heart, reply: MessageCircle, mention: AtSign, follow: UserPlus, repost: Repeat2, bookmark: Bookmark, moderation: Bell };
 
 export function ActivityPage() {
   const { user } = useAuth();
@@ -123,7 +124,7 @@ export function ActivityPage() {
               <Link to={`/${req.requester.username}`} className="follow-request-user">
                 <Avatar user={req.requester} size={42} />
                 <div>
-                  <b>{req.requester.display_name}</b>
+                  <b>{req.requester.display_name}<UserBadges user={req.requester} compact /></b>
                   <small>@{req.requester.username}</small>
                 </div>
               </Link>
@@ -154,7 +155,7 @@ export function ActivityPage() {
       const Icon = icons[item.type as keyof typeof icons] || Bell;
       return <article key={item.id} className={`activity-row surface ${item.is_read ? '' : 'unread'}`}>
         <div className="activity-avatar">{item.actor ? <Link to={`/${item.actor.username}`} aria-label={`Trang cá nhân ${item.actor.username}`}><Avatar user={item.actor} /></Link> : <span className="system-avatar">@</span>}<i><Icon /></i></div>
-        <div className="activity-copy">{(item.post_id || item.target_user || item.actor) ? <Link className="activity-destination" to={item.post_id ? `/posts/${item.post_id}` : `/${(item.target_user || item.actor)!.username}`}><p>{item.message}</p><span>{new Date(item.created_at).toLocaleString('vi-VN')}</span><small>{item.post_id ? 'Mở bài viết' : 'Mở trang cá nhân'}</small></Link> : <><p>{item.message}</p><span>{new Date(item.created_at).toLocaleString('vi-VN')}</span></>}</div>
+        <div className="activity-copy">{(item.post_id || item.target_user || item.actor) ? <Link className="activity-destination" to={item.post_id ? `/posts/${item.post_id}${item.reply_id ? `?reply=${item.reply_id}` : ''}` : `/${(item.target_user || item.actor)!.username}`}><p>{item.message}</p><span>{new Date(item.created_at).toLocaleString('vi-VN')}</span><small>{item.post_id ? (item.reply_id ? 'Mở bình luận' : 'Mở bài viết') : 'Mở trang cá nhân'}</small></Link> : <><p>{item.message}</p><span>{new Date(item.created_at).toLocaleString('vi-VN')}</span></>}</div>
         <div className="notification-actions">
           {!showingSamples && !item.is_read && <button className="icon-btn" disabled={busy || loading} onClick={() => act('read', item)} aria-label="Đánh dấu thông báo đã đọc" title="Đánh dấu đã đọc"><CheckCheck /></button>}
           {!showingSamples && <button className="icon-btn danger" disabled={busy || loading} onClick={() => act('delete', item)} aria-label="Xóa thông báo" title="Xóa thông báo"><Trash2 /></button>}

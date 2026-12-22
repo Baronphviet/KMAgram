@@ -6,11 +6,51 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.deps import get_current_user, pagination
-from app.models import Post, User, UserStatus
-from app.schemas import PostList, UserList
-from app.services import blocked_ids_subquery, post_out, post_query, user_public
+from app.kmai_service import ensure_kmai_bot_user
+from app.models import Follow, Post, User, UserStatus
+from app.schemas import PostList, UserList, UserSummary
+from app.services import blocked_ids_subquery, post_out, post_query, user_public, user_summary
 
 router = APIRouter(prefix="/search", tags=["Search"])
+
+
+@router.get("/mentions", response_model=list[UserSummary])
+def search_mentions(
+    q: str = Query(default="", max_length=60),
+    limit: int = Query(default=8, ge=1, le=20),
+    include_ai: bool = Query(default=False),
+    viewer: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if include_ai:
+        ensure_kmai_bot_user(db)
+
+    query_text = q.strip().lower().lstrip("@")
+    blocked_ids = select(blocked_ids_subquery(viewer.id).c[0])
+    filters = [
+        User.status == UserStatus.ACTIVE,
+        User.id != viewer.id,
+        User.id.not_in(blocked_ids),
+    ]
+    if not include_ai:
+        filters.append(~User.is_bot)
+    if query_text:
+        pattern = f"%{query_text}%"
+        filters.append(or_(User.username.ilike(pattern), User.display_name.ilike(pattern)))
+
+    candidates = db.scalars(select(User).where(*filters).limit(60)).all()
+    following_ids = set(
+        db.scalars(select(Follow.following_id).where(Follow.follower_id == viewer.id)).all()
+    )
+
+    def sort_key(item: User):
+        is_ai = 0 if (include_ai and item.is_bot) else 1
+        is_following = 0 if item.id in following_ids else 1
+        exact_or_prefix = 0 if (query_text and item.username.lower().startswith(query_text)) else 1
+        return (is_ai, is_following, exact_or_prefix, item.username.lower())
+
+    candidates.sort(key=sort_key)
+    return [user_summary(item) for item in candidates[:limit]]
 
 
 @router.get("/users", response_model=UserList)
@@ -24,7 +64,7 @@ def search_users(
     pattern = f"%{q.strip()}%"
     blocked_ids = select(blocked_ids_subquery(viewer.id).c[0])
     condition = or_(User.username.ilike(pattern), User.display_name.ilike(pattern))
-    base = (condition, User.status == UserStatus.ACTIVE, User.id.not_in(blocked_ids))
+    base = (condition, User.status == UserStatus.ACTIVE, ~User.is_bot, User.id.not_in(blocked_ids))
     stmt = select(User).where(*base)
     total = db.scalar(select(func.count()).select_from(User).where(*base)) or 0
     users = db.scalars(stmt.order_by(User.username).offset(offset).limit(limit)).all()
