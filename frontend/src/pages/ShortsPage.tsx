@@ -4,7 +4,10 @@ import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { Avatar } from '../components/Avatar';
 import { RepliesPanel } from '../components/RepliesPanel';
+import { SharePostDialog } from '../components/SharePostDialog';
 import { Empty, ErrorState, Loading } from '../components/States';
+import { UserBadges } from '../components/UserBadges';
+import { resolveMediaUrl } from '../utils/urls';
 import type { Page, Post } from '../types';
 
 function ShortCard({ initial }: { initial: Post }) {
@@ -12,6 +15,7 @@ function ShortCard({ initial }: { initial: Post }) {
   const [muted, setMuted] = useState(true);
   const [playing, setPlaying] = useState(false);
   const [repliesOpen, setRepliesOpen] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const [progress, setProgress] = useState(0);
   const [heartBurst, setHeartBurst] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -71,19 +75,13 @@ function ShortCard({ initial }: { initial: Post }) {
     }, 240);
   };
 
-  const share = async () => {
-    const url = `${window.location.origin}/posts/${post.id}`;
-    if (navigator.share) await navigator.share({ title: `Short của @${post.author.username}`, text: post.content, url }).catch(() => null);
-    else await navigator.clipboard.writeText(url);
-  };
-
   const video = post.media[0];
   return (
     <article className="short-card">
       <div className="short-stage">
         <video
           ref={videoRef}
-          src={video.url}
+          src={resolveMediaUrl(video.url)}
           muted={muted}
           loop
           playsInline
@@ -100,14 +98,14 @@ function ShortCard({ initial }: { initial: Post }) {
         <div className="short-gradient" />
         <div className="short-progress" aria-hidden="true"><span style={{ width: `${progress}%` }} /></div>
         <div className="short-copy">
-          <Link to={`/${post.author.username}`} className="short-author"><Avatar user={post.author} size={38} /><b>{post.author.username}</b>{post.author.is_verified && <i>✓</i>}</Link>
+          <Link to={`/${post.author.username}`} className="short-author"><Avatar user={post.author} size={38} /><b>{post.author.username}</b><UserBadges user={post.author} compact /></Link>
           {post.content && <p>{post.content}</p>}
           <Link className="short-detail-link" to={`/posts/${post.id}`}>Chi tiết và tùy chọn bài viết</Link>
         </div>
         <div className="short-actions">
           <button className={post.liked ? 'active-like' : ''} onClick={() => toggle('likes', post.liked)} aria-label="Thích"><Heart fill={post.liked ? 'currentColor' : 'none'} /><span>{post.likes_count || ''}</span></button>
           <button onClick={() => setRepliesOpen(true)} aria-label="Bình luận" title="Bình luận"><MessageCircle /><span>{post.replies_count || ''}</span></button>
-          <button onClick={share} aria-label="Chia sẻ"><Send /></button>
+          <button onClick={() => setSharing(true)} aria-label="Chia sẻ"><Send /></button>
           <button className={post.bookmarked ? 'active-bookmark' : ''} onClick={() => toggle('bookmarks', post.bookmarked)} aria-label="Lưu"><Bookmark fill={post.bookmarked ? 'currentColor' : 'none'} /></button>
           <button onClick={() => setMuted((current) => !current)} aria-label={muted ? 'Bật âm thanh' : 'Tắt âm thanh'} title={muted ? 'Bật âm thanh' : 'Tắt âm thanh'}>{muted ? <VolumeX /> : <Volume2 />}</button>
         </div>
@@ -116,6 +114,7 @@ function ShortCard({ initial }: { initial: Post }) {
           <RepliesPanel postId={post.id} authorUsername={post.author.username} onCountChange={(change) => setPost((current) => ({ ...current, replies_count: Math.max(0, current.replies_count + change) }))} />
         </div>}
       </div>
+      {sharing && <SharePostDialog post={post} onClose={() => setSharing(false)} />}
     </article>
   );
 }

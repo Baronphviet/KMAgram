@@ -2,23 +2,82 @@ import json
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Query,
+    WebSocket,
+    WebSocketDisconnect,
+    status,
+)
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session, selectinload
 
 from app.database import SessionLocal, get_db
 from app.deps import get_current_user, pagination
-from app.models import Conversation, DirectMessage, User, UserRole, UserStatus
+from app.kmai_service import ensure_kmai_bot_user, process_kmai_dm_background
+from app.models import (
+    Conversation,
+    DirectMessage,
+    DirectMessageReaction,
+    Post,
+    User,
+    UserRole,
+    UserStatus,
+)
 from app.realtime import manager
-from app.schemas import ConversationOut, DirectMessageCreate, DirectMessageOut, Message, UnreadCountOut
+from app.schemas import (
+    ConversationOut,
+    DirectMessageCreate,
+    DirectMessageOut,
+    MediaOut,
+    Message,
+    MessageReactionIn,
+    MessageReactionOut,
+    MessageReactionUpdateOut,
+    SharedPostPreview,
+    SharePostToMessagesOut,
+    SharePostToMessagesRequest,
+    UnreadCountOut,
+)
 from app.security import decode_token
-from app.services import is_blocked_between, user_summary
+from app.services import get_post_or_404, is_blocked_between, user_summary
 
 router = APIRouter(tags=["Messages"])
 
 
 def _ordered_pair(u1: uuid.UUID, u2: uuid.UUID) -> tuple[uuid.UUID, uuid.UUID]:
     return (u1, u2) if u1.int < u2.int else (u2, u1)
+
+
+def _shared_post_preview(post: Post | None) -> SharedPostPreview | None:
+    if not post or post.is_blocked or not post.author or post.author.status != UserStatus.ACTIVE:
+        return None
+    return SharedPostPreview(
+        id=post.id,
+        content=post.content,
+        author=user_summary(post.author),
+        media=[MediaOut.model_validate(item) for item in post.media],
+        is_short=post.is_short,
+        created_at=post.created_at,
+    )
+
+
+def _serialize_reactions(reactions: list[DirectMessageReaction] | None) -> list[MessageReactionOut]:
+    if not reactions:
+        return []
+    ordered = sorted(reactions, key=lambda r: r.created_at or datetime.min.replace(tzinfo=UTC))
+    return [
+        MessageReactionOut(
+            user_id=item.user_id,
+            username=item.user.username if item.user else "",
+            display_name=item.user.display_name if item.user else "",
+            emoji=item.emoji,
+        )
+        for item in ordered
+    ]
 
 
 def _message_out(msg: DirectMessage) -> DirectMessageOut:
@@ -29,8 +88,19 @@ def _message_out(msg: DirectMessage) -> DirectMessageOut:
         content=msg.content,
         media_url=msg.media_url,
         shared_post_id=msg.shared_post_id,
+        shared_post=_shared_post_preview(msg.shared_post),
+        reactions=_serialize_reactions(getattr(msg, "reactions", None)),
         read_at=msg.read_at,
         created_at=msg.created_at,
+    )
+
+
+def _message_query_options():
+    return (
+        selectinload(DirectMessage.sender),
+        selectinload(DirectMessage.shared_post).selectinload(Post.author),
+        selectinload(DirectMessage.shared_post).selectinload(Post.media),
+        selectinload(DirectMessage.reactions).selectinload(DirectMessageReaction.user),
     )
 
 
@@ -51,7 +121,7 @@ def _conversation_out(db: Session, conv: Conversation, current_id: uuid.UUID) ->
     peer = conv.user_b if conv.user_a_id == current_id else conv.user_a
     last_msg = db.scalar(
         select(DirectMessage)
-        .options(selectinload(DirectMessage.sender))
+        .options(*_message_query_options())
         .where(DirectMessage.conversation_id == conv.id)
         .order_by(DirectMessage.created_at.desc())
         .limit(1)
@@ -114,6 +184,38 @@ def get_unread_count(
     return UnreadCountOut(unread_count=int(total))
 
 
+@router.post("/messages/kmai", response_model=ConversationOut)
+def get_or_create_kmai_conversation(
+    current: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    kmai = ensure_kmai_bot_user(db)
+    user_a_id, user_b_id = _ordered_pair(current.id, kmai.id)
+    conv = db.scalar(
+        select(Conversation)
+        .options(selectinload(Conversation.user_a), selectinload(Conversation.user_b))
+        .where(Conversation.user_a_id == user_a_id, Conversation.user_b_id == user_b_id)
+    )
+    if not conv:
+        conv = Conversation(user_a_id=user_a_id, user_b_id=user_b_id)
+        db.add(conv)
+        db.flush()
+        db.add(
+            DirectMessage(
+                conversation_id=conv.id,
+                sender_id=kmai.id,
+                content=(
+                    "Chào bạn! Mình là KMAI — Chatbot AI của KMAgram ✨ "
+                    "Bạn có thể trò chuyện, hỏi đáp, gửi ảnh hoặc chia sẻ bài viết công khai vào đây "
+                    "để mình tóm tắt, dịch hay phân tích giúp nhé!"
+                ),
+            )
+        )
+        db.commit()
+        conv = _get_conversation_or_404(db, conv.id, current.id)
+    return _conversation_out(db, conv, current.id)
+
+
 @router.post("/messages/conversations/{user_id}", response_model=ConversationOut)
 def get_or_create_conversation(
     user_id: uuid.UUID,
@@ -127,9 +229,10 @@ def get_or_create_conversation(
         raise HTTPException(status_code=404, detail="User not found")
     if target.role == UserRole.ADMIN and current.role != UserRole.ADMIN:
         raise HTTPException(
-            status_code=403, detail="Tài khoản quản trị viên không nhận tin nhắn đến."
+            status_code=403,
+            detail="Tài khoản quản trị viên không nhận tin nhắn đến. Vui lòng gửi báo cáo trong mục Cài đặt.",
         )
-    if is_blocked_between(db, current.id, target.id):
+    if not target.is_bot and is_blocked_between(db, current.id, target.id):
         raise HTTPException(status_code=403, detail="Không thể nhắn tin với người dùng đang bị chặn")
     user_a_id, user_b_id = _ordered_pair(current.id, target.id)
     conv = db.scalar(
@@ -156,7 +259,7 @@ def list_messages(
     offset, limit = page
     rows = db.scalars(
         select(DirectMessage)
-        .options(selectinload(DirectMessage.sender))
+        .options(*_message_query_options())
         .where(DirectMessage.conversation_id == conversation_id)
         .order_by(DirectMessage.created_at.desc())
         .offset(offset)
@@ -174,6 +277,7 @@ def list_messages(
 async def send_message(
     conversation_id: uuid.UUID,
     data: DirectMessageCreate,
+    background_tasks: BackgroundTasks,
     current: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -181,28 +285,185 @@ async def send_message(
     peer = conv.user_b if conv.user_a_id == current.id else conv.user_a
     if peer.role == UserRole.ADMIN and current.role != UserRole.ADMIN:
         raise HTTPException(
-            status_code=403, detail="Tài khoản quản trị viên chỉ gửi tin nhắn đi và không nhận phản hồi."
+            status_code=403,
+            detail="Tài khoản quản trị viên chỉ gửi tin nhắn đi và không nhận phản hồi. Vui lòng gửi báo cáo trong mục Cài đặt.",
         )
-    if is_blocked_between(db, current.id, peer.id):
+    if not peer.is_bot and is_blocked_between(db, current.id, peer.id):
         raise HTTPException(status_code=403, detail="Không thể gửi tin nhắn do đang chặn hai chiều")
+
+    shared_post: Post | None = None
+    if data.shared_post_id:
+        shared_post = get_post_or_404(db, data.shared_post_id, current)
+
     now = datetime.now(UTC)
     msg = DirectMessage(
         conversation_id=conv.id,
         sender_id=current.id,
         content=data.content,
         media_url=data.media_url,
-        shared_post_id=data.shared_post_id,
+        shared_post_id=shared_post.id if shared_post else None,
     )
     conv.updated_at = now
     db.add(msg)
     db.commit()
-    db.refresh(msg)
-    msg.sender = current
-    out = _message_out(msg)
+    loaded = db.scalar(
+        select(DirectMessage).options(*_message_query_options()).where(DirectMessage.id == msg.id)
+    )
+    out = _message_out(loaded)
     payload = {
         "type": "message.created",
         "conversation_id": str(conv.id),
         "message": out.model_dump(mode="json"),
+    }
+    await manager.send_to_user(conv.user_a_id, payload)
+    await manager.send_to_user(conv.user_b_id, payload)
+
+    if peer.is_bot and not current.is_bot:
+        background_tasks.add_task(process_kmai_dm_background, conv.id, msg.id, current.id)
+
+    return out
+
+
+@router.post("/messages/share-post", response_model=SharePostToMessagesOut, status_code=status.HTTP_201_CREATED)
+async def share_post_to_messages(
+    data: SharePostToMessagesRequest,
+    background_tasks: BackgroundTasks,
+    current: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    post = get_post_or_404(db, data.post_id, current)
+    recipient_ids: list[uuid.UUID] = []
+    for rid in data.recipient_ids:
+        if rid != current.id and rid not in recipient_ids:
+            recipient_ids.append(rid)
+    if not recipient_ids:
+        raise HTTPException(status_code=400, detail="Vui lòng chọn ít nhất một người nhận.")
+
+    note = data.note.strip()
+    now = datetime.now(UTC)
+    created_convs: list[ConversationOut] = []
+    ws_events: list[tuple[uuid.UUID, uuid.UUID, dict]] = []
+    bot_triggers: list[tuple[uuid.UUID, uuid.UUID]] = []
+
+    for rid in recipient_ids:
+        target = db.get(User, rid)
+        if not target or target.status != UserStatus.ACTIVE:
+            raise HTTPException(status_code=404, detail="Người nhận không khả dụng.")
+        if target.role == UserRole.ADMIN and current.role != UserRole.ADMIN:
+            raise HTTPException(
+                status_code=403,
+                detail="Tài khoản quản trị viên không nhận tin nhắn đến.",
+            )
+        if not target.is_bot and is_blocked_between(db, current.id, target.id):
+            raise HTTPException(status_code=403, detail="Không thể gửi tin nhắn tới người dùng đang bị chặn.")
+
+        user_a_id, user_b_id = _ordered_pair(current.id, target.id)
+        conv = db.scalar(
+            select(Conversation)
+            .options(selectinload(Conversation.user_a), selectinload(Conversation.user_b))
+            .where(Conversation.user_a_id == user_a_id, Conversation.user_b_id == user_b_id)
+        )
+        if not conv:
+            conv = Conversation(user_a_id=user_a_id, user_b_id=user_b_id)
+            db.add(conv)
+            db.flush()
+            conv = _get_conversation_or_404(db, conv.id, current.id)
+
+        msg = DirectMessage(
+            conversation_id=conv.id,
+            sender_id=current.id,
+            content=note,
+            shared_post_id=post.id,
+        )
+        conv.updated_at = now
+        db.add(msg)
+        db.flush()
+        loaded = db.scalar(
+            select(DirectMessage).options(*_message_query_options()).where(DirectMessage.id == msg.id)
+        )
+        out = _message_out(loaded)
+        ws_events.append(
+            (
+                conv.user_a_id,
+                conv.user_b_id,
+                {
+                    "type": "message.created",
+                    "conversation_id": str(conv.id),
+                    "message": out.model_dump(mode="json"),
+                },
+            )
+        )
+        if target.is_bot and not current.is_bot:
+            bot_triggers.append((conv.id, msg.id))
+        created_convs.append(_conversation_out(db, conv, current.id))
+
+    db.commit()
+    for user_a_id, user_b_id, payload in ws_events:
+        await manager.send_to_user(user_a_id, payload)
+        await manager.send_to_user(user_b_id, payload)
+    for conv_id, msg_id in bot_triggers:
+        background_tasks.add_task(process_kmai_dm_background, conv_id, msg_id, current.id)
+
+    return SharePostToMessagesOut(shared_count=len(created_convs), conversations=created_convs)
+
+
+@router.post(
+    "/messages/conversations/{conversation_id}/messages/{message_id}/reactions",
+    response_model=MessageReactionUpdateOut,
+)
+async def toggle_message_reaction(
+    conversation_id: uuid.UUID,
+    message_id: uuid.UUID,
+    data: MessageReactionIn,
+    current: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    conv = _get_conversation_or_404(db, conversation_id, current.id)
+    msg = db.scalar(
+        select(DirectMessage).where(
+            DirectMessage.id == message_id,
+            DirectMessage.conversation_id == conv.id,
+        )
+    )
+    if not msg:
+        raise HTTPException(status_code=404, detail="Không tìm thấy tin nhắn.")
+
+    existing = db.scalar(
+        select(DirectMessageReaction).where(
+            DirectMessageReaction.message_id == msg.id,
+            DirectMessageReaction.user_id == current.id,
+        )
+    )
+    if existing:
+        if existing.emoji == data.emoji:
+            db.delete(existing)
+        else:
+            existing.emoji = data.emoji
+    else:
+        db.add(
+            DirectMessageReaction(
+                message_id=msg.id,
+                user_id=current.id,
+                emoji=data.emoji,
+            )
+        )
+    db.commit()
+
+    refreshed = db.scalars(
+        select(DirectMessageReaction)
+        .options(selectinload(DirectMessageReaction.user))
+        .where(DirectMessageReaction.message_id == msg.id)
+    ).all()
+    out = MessageReactionUpdateOut(
+        conversation_id=conv.id,
+        message_id=msg.id,
+        reactions=_serialize_reactions(refreshed),
+    )
+    payload = {
+        "type": "message.reaction_updated",
+        "conversation_id": str(conv.id),
+        "message_id": str(msg.id),
+        "reactions": [item.model_dump(mode="json") for item in out.reactions],
     }
     await manager.send_to_user(conv.user_a_id, payload)
     await manager.send_to_user(conv.user_b_id, payload)
@@ -251,7 +512,7 @@ async def chat_websocket(websocket: WebSocket, token: str = Query(default="")):
         candidate_id = uuid.UUID(payload["sub"])
         with SessionLocal() as db:
             user = db.get(User, candidate_id)
-            if not user or user.status != UserStatus.ACTIVE:
+            if not user or user.status != UserStatus.ACTIVE or user.is_bot:
                 await websocket.close(code=1008)
                 return
             user_id = user.id

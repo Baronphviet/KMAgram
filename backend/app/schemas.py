@@ -15,11 +15,17 @@ class Message(BaseModel):
     message: str
 
 
+class RegisterOTPRequest(BaseModel):
+    email: EmailStr
+    username: str = Field(min_length=3, max_length=30, pattern=r"^[a-zA-Z0-9_.]+$")
+
+
 class UserCreate(BaseModel):
     email: EmailStr
     username: str = Field(min_length=3, max_length=30, pattern=r"^[a-zA-Z0-9_.]+$")
     display_name: str = Field(min_length=1, max_length=80)
     password: str = Field(min_length=8, max_length=128)
+    verification_code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
 
 
 class LoginRequest(BaseModel):
@@ -36,13 +42,43 @@ class ForgotPasswordRequest(BaseModel):
 
 
 class ResetPasswordRequest(BaseModel):
-    token: str
+    email: EmailStr | None = None
+    verification_code: str | None = Field(default=None, min_length=6, max_length=6, pattern=r"^\d{6}$")
+    token: str | None = None
     new_password: str = Field(min_length=8, max_length=128)
+
+    @model_validator(mode="after")
+    def validate_reset_method(self):
+        has_otp = bool(self.email and self.verification_code)
+        has_token = bool(self.token and self.token.strip())
+        if not has_otp and not has_token:
+            raise ValueError("Cần cung cấp email kèm mã OTP 6 chữ số hoặc mã xác nhận đặt lại mật khẩu.")
+        return self
 
 
 class ChangePasswordRequest(BaseModel):
     current_password: str = Field(min_length=1, max_length=128)
     new_password: str = Field(min_length=8, max_length=128)
+    verification_code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+
+class ChangeEmailOTPRequest(BaseModel):
+    new_email: EmailStr
+
+
+class ChangeEmailConfirmRequest(BaseModel):
+    new_email: EmailStr
+    verification_code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+
+class LinkPreviewOut(BaseModel):
+    url: str
+    domain: str
+    site_name: str | None = None
+    title: str | None = None
+    description: str | None = None
+    image: str | None = None
+    is_accessible: bool = True
 
 
 class UserUpdate(BaseModel):
@@ -53,6 +89,7 @@ class UserUpdate(BaseModel):
     username: str | None = Field(default=None, min_length=3, max_length=30, pattern=r"^[a-zA-Z0-9_.]+$")
     ai_assistant_enabled: bool | None = None
     is_private: bool | None = None
+    preferred_language: Literal["vi", "en", "ja", "ko", "zh", "fr", "de", "es", "th"] | None = None
     google_api_key: SecretStr | None = Field(default=None, max_length=500)
 
 
@@ -63,6 +100,7 @@ class UserSummary(ORMModel):
     avatar_url: str | None
     is_verified: bool
     role: UserRole = UserRole.USER
+    is_bot: bool = False
 
 
 class UserPublic(UserSummary):
@@ -84,6 +122,8 @@ class UserPublic(UserSummary):
 
 class UserMe(UserPublic):
     email: EmailStr
+    email_verified: bool = True
+    preferred_language: str = "vi"
     ai_assistant_enabled: bool = False
     has_google_api_key: bool = False
 
@@ -153,6 +193,7 @@ class ReplyOut(ORMModel):
     author: UserSummary
     likes_count: int = 0
     liked: bool = False
+    kmai_triggered: bool = False
     created_at: datetime
     updated_at: datetime
 
@@ -162,6 +203,11 @@ class UserList(BaseModel):
     total: int
     offset: int
     limit: int
+
+
+class AdminUserList(UserList):
+    admin_count: int = 0
+    active_admin_count: int = 0
 
 
 class PostList(BaseModel):
@@ -196,6 +242,7 @@ class NotificationOut(ORMModel):
     type: NotificationType
     message: str
     post_id: uuid.UUID | None
+    reply_id: uuid.UUID | None = None
     is_read: bool
     created_at: datetime
 
@@ -208,15 +255,21 @@ class NotificationList(BaseModel):
 
 
 class ReportCreate(BaseModel):
+    category: Literal["post", "user", "system"] | None = None
     post_id: uuid.UUID | None = None
     user_id: uuid.UUID | None = None
     reason: str = Field(min_length=3, max_length=80)
     details: str | None = Field(default=None, max_length=2000)
 
     @model_validator(mode="after")
-    def exactly_one_target(self):
+    def validate_target(self):
+        if self.category == "system":
+            if self.post_id is not None or self.user_id is not None:
+                raise ValueError("System report cannot specify post_id or user_id")
+            return self
         if (self.post_id is None) == (self.user_id is None):
             raise ValueError("Choose exactly one report target")
+        self.category = "post" if self.post_id is not None else "user"
         return self
 
 
@@ -228,13 +281,19 @@ class ReportModerate(BaseModel):
 class ReportOut(ORMModel):
     id: uuid.UUID
     reporter_id: uuid.UUID
+    reporter: UserSummary | None = None
+    category: str = "post"
     post_id: uuid.UUID | None
     user_id: uuid.UUID | None
     reason: str
     details: str | None
     status: ReportStatus
     moderator_id: uuid.UUID | None
+    moderator: UserSummary | None = None
     resolution_note: str | None
+    resolved_at: datetime | None = None
+    message_sent: bool = False
+    email_sent: bool = False
     created_at: datetime
     updated_at: datetime
 
@@ -244,10 +303,31 @@ class ReportList(BaseModel):
     total: int
     offset: int
     limit: int
+    open_count: int = 0
+    processing_count: int = 0
+    resolved_count: int = 0
+    auto_delete_days: int = 10
+
+
+class ReportSettingsOut(BaseModel):
+    auto_delete_days: int
+    purged_count: int = 0
+
+
+class ReportSettingsUpdate(BaseModel):
+    auto_delete_days: int = Field(ge=1, le=365)
 
 
 class AdminUserAction(BaseModel):
     reason: str | None = Field(default=None, max_length=500)
+
+
+class AdminRoleUpdate(BaseModel):
+    role: UserRole
+
+
+class AdminVerifyUpdate(BaseModel):
+    is_verified: bool
 
 
 class Health(BaseModel):
@@ -303,6 +383,18 @@ class AIAssistantResponse(BaseModel):
     disclaimer: str | None = None
 
 
+class AITranslateRequest(BaseModel):
+    target_language: Literal["vi", "en", "ja", "ko", "zh", "fr", "de", "es", "th"] | None = None
+
+
+class AITranslateResponse(BaseModel):
+    translated_content: str
+    target_language: str
+    target_language_label: str
+    cached: bool = False
+    link_note: str | None = None
+
+
 class StoryCreate(BaseModel):
     media_url: str = Field(min_length=1, max_length=500)
     mime_type: str = Field(min_length=3, max_length=100)
@@ -346,6 +438,39 @@ class DirectMessageCreate(BaseModel):
         return self
 
 
+class SharedPostPreview(ORMModel):
+    id: uuid.UUID
+    content: str
+    author: UserSummary
+    media: list[MediaOut] = []
+    is_short: bool = False
+    created_at: datetime
+
+
+class MessageReactionIn(BaseModel):
+    emoji: str = Field(min_length=1, max_length=16)
+
+    @model_validator(mode="after")
+    def strip_emoji(self):
+        self.emoji = self.emoji.strip()
+        if not self.emoji:
+            raise ValueError("Biểu tượng cảm xúc không được để trống")
+        return self
+
+
+class MessageReactionOut(BaseModel):
+    user_id: uuid.UUID
+    username: str
+    display_name: str
+    emoji: str
+
+
+class MessageReactionUpdateOut(BaseModel):
+    conversation_id: uuid.UUID
+    message_id: uuid.UUID
+    reactions: list[MessageReactionOut] = Field(default_factory=list)
+
+
 class DirectMessageOut(ORMModel):
     id: uuid.UUID
     conversation_id: uuid.UUID
@@ -353,8 +478,21 @@ class DirectMessageOut(ORMModel):
     content: str
     media_url: str | None = None
     shared_post_id: uuid.UUID | None = None
+    shared_post: SharedPostPreview | None = None
+    reactions: list[MessageReactionOut] = Field(default_factory=list)
     read_at: datetime | None = None
     created_at: datetime
+
+
+class SharePostToMessagesRequest(BaseModel):
+    post_id: uuid.UUID
+    recipient_ids: list[uuid.UUID] = Field(min_length=1, max_length=10)
+    note: str = Field(default="", max_length=1000)
+
+
+class SharePostToMessagesOut(BaseModel):
+    shared_count: int
+    conversations: list["ConversationOut"]
 
 
 class ConversationOut(BaseModel):

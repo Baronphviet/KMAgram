@@ -29,10 +29,34 @@ class Settings(BaseSettings):
     florence_model: str = "florence-community/Florence-2-large"
     ai_max_context_replies: int = Field(default=100, ge=1, le=500)
     ai_max_context_chars: int = Field(default=30000, ge=1000, le=100000)
+    nvidia_api_key: SecretStr | None = None
+    nvidia_base_url: str = "https://integrate.api.nvidia.com/v1"
+    nvidia_model: str = "qwen/qwen4-35b-a3b"
+    nvidia_fallback_models: str = "nvidia/nemotron-3.5-lightning-30b-a3b,z-ai/glm-5.3-flash"
+    nvidia_vision_models: str = "nvidia/nemotron-3.5-super-vl-120b-a12b,qwen/qwen4-35b-a3b"
+    nvidia_timeout_seconds: float = Field(default=15.0, ge=2.0, le=120.0)
+    smtp_host: str = ""
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_user: str = ""
+    smtp_password: SecretStr | None = None
+    smtp_from: str = "KMAgram <no-reply@kmagram.local>"
+    smtp_use_tls: bool = True
+    forgot_password_cooldown_hours: int = Field(default=5, ge=1, le=72)
+    otp_expire_minutes: int = Field(default=10, ge=1, le=60)
+    kmai_rate_limit_count: int = Field(default=10, ge=1, le=100)
+    kmai_rate_limit_window_minutes: int = Field(default=10, ge=1, le=120)
 
     model_config = SettingsConfigDict(
         env_file=("../.env", ".env"), env_prefix="THREADS_", extra="ignore"
     )
+
+    @property
+    def fallback_models(self) -> list[str]:
+        return [item.strip() for item in self.nvidia_fallback_models.split(",") if item.strip()]
+
+    @property
+    def vision_models(self) -> list[str]:
+        return [item.strip() for item in self.nvidia_vision_models.split(",") if item.strip()]
 
     @property
     def allowed_origins(self) -> list[str]:

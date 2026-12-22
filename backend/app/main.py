@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -8,11 +9,14 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
 from app.config import settings
-from app.database import engine
+from app.database import SessionLocal, engine
+from app.kmai_service import ensure_kmai_bot_user
 from app.realtime import set_event_loop
 from app.routers import (
+    ai,
     auth,
     feed,
+    links,
     media,
     messages,
     moderation,
@@ -25,9 +29,17 @@ from app.routers import (
 )
 from app.schemas import Health
 
+logger = logging.getLogger(__name__)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     set_event_loop(asyncio.get_running_loop())
+    try:
+        with SessionLocal() as db:
+            ensure_kmai_bot_user(db)
+    except Exception:
+        logger.warning("Could not ensure @KMAI bot user on startup (migrations may not be ready yet).")
     yield
 
 
@@ -44,6 +56,11 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_origins,
+    allow_origin_regex=(
+        r"^https?://(localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|"
+        r"172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)(:\d+)?$"
+        r"|^https://[a-z0-9-]+\.trycloudflare\.com$"
+    ),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -60,10 +77,12 @@ for router in (
     social.router,
     feed.router,
     media.router,
+    links.router,
     stories.router,
     messages.router,
     notifications.router,
     search.router,
+    ai.router,
     moderation.reports_router,
     moderation.admin_router,
 ):

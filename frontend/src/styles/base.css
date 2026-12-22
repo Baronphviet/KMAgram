@@ -741,3 +741,68 @@ button:disabled {
   min-height: 36px;
   padding: 7px 11px;
 }
+
+/* Placeholder normalization & Semantic Badges */
+input::placeholder,
+textarea::placeholder {
+  color: var(--muted);
+  opacity: 0.78;
+}
+
+.user-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 5px;
+  vertical-align: middle;
+}
+
+.user-badges.compact {
+  gap: 4px;
+  margin-left: 4px;
+}
+
+.verified-badge {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--verified);
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.user-badges.compact .verified-badge {
+  width: 14px;
+  height: 14px;
+}
+
+.role-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.admin-badge {
+  background: rgba(56, 189, 248, 0.16);
+  color: var(--primary);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+}
+
+.ai-badge {
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.22), rgba(14, 165, 233, 0.22));
+  color: #38bdf8;
+  border: 1px solid rgba(56, 189, 248, 0.4);
+}
+
+:root[data-theme='light'] .ai-badge {
+  color: #0284c7;
+}

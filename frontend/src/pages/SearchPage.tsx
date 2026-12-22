@@ -7,6 +7,8 @@ import { useAuth } from '../App';
 import { Avatar } from '../components/Avatar';
 import { PostCard } from '../components/PostCard';
 import { Empty, ErrorState, Loading } from '../components/States';
+import { UserBadges } from '../components/UserBadges';
+import { resolveMediaUrl } from '../utils/urls';
 import type { Page, Post, User } from '../types';
 
 export function SearchPage() {
@@ -39,6 +41,16 @@ export function SearchPage() {
   }, []);
 
   useEffect(() => { loadExplore(); }, [loadExplore]);
+
+  useEffect(() => {
+    const onCreated = (event: Event) => {
+      const created = (event as CustomEvent<Post>).detail;
+      if (!created) return;
+      setFeaturedPosts((current) => (current.some((p) => p.id === created.id) ? current : [created, ...current]));
+    };
+    window.addEventListener('kma:post-created', onCreated);
+    return () => window.removeEventListener('kma:post-created', onCreated);
+  }, []);
 
   useEffect(() => {
     if (!selectedPost) return;
@@ -92,7 +104,7 @@ export function SearchPage() {
   };
 
   const userRows = (items: User[]) => <div className="user-results">{items.map((person) => <div className="user-row surface" key={person.id}>
-    <Link to={`/${person.username}`}><Avatar user={person} /><div><b>{person.display_name}</b><span>@{person.username}</span><small>{person.followers_count} người theo dõi</small></div></Link>
+    <Link to={`/${person.username}`}><Avatar user={person} /><div><b>{person.display_name}<UserBadges user={person} compact /></b><span>@{person.username}</span><small>{person.followers_count} người theo dõi</small></div></Link>
     {person.id !== currentUser?.id && <button className={person.is_following || person.has_pending_follow_request ? 'secondary-btn following-btn' : 'secondary-btn'} disabled={followingBusy.includes(person.id)} onClick={() => toggleFollow(person)}>{person.is_following ? <Check size={16} /> : <UserPlus size={16} />}{person.is_following ? 'Đang theo dõi' : person.has_pending_follow_request ? 'Đã gửi yêu cầu' : 'Theo dõi'}</button>}
   </div>)}</div>;
 
@@ -125,9 +137,9 @@ export function SearchPage() {
                     aria-label={`Xem bài viết của ${post.author.username}`}
                   >
                     {isVideo ? (
-                      <video src={first.url} poster={first.thumbnail_url || undefined} muted playsInline preload="metadata" />
+                      <video src={resolveMediaUrl(first.url)} poster={first.thumbnail_url ? resolveMediaUrl(first.thumbnail_url) : undefined} muted playsInline preload="metadata" />
                     ) : first ? (
-                      <img src={first.url} alt="" loading="lazy" />
+                      <img src={resolveMediaUrl(first.url)} alt="" loading="lazy" />
                     ) : (
                       <span className="explore-text-snippet">{post.content}</span>
                     )}

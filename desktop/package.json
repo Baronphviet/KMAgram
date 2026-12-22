@@ -6,10 +6,13 @@
   "private": true,
   "scripts": {
     "build:frontend": "npm --prefix ../frontend run build",
+    "clean:release": "rm -f release/*.AppImage release/*.exe release/*.blockmap",
     "dev": "concurrently -k \"npm --prefix ../frontend run dev\" \"wait-on http://localhost:5173 && ELECTRON_START_URL=http://localhost:5173 electron .\"",
     "start": "npm run build:frontend && electron .",
     "dist:linux": "npm run build:frontend && electron-builder --linux",
-    "dist:win": "npm run build:frontend && electron-builder --win"
+    "dist:win": "npm run build:frontend && electron-builder --win",
+    "dist:win:docker": "bash scripts/build-all.sh --win-only",
+    "dist:all": "bash scripts/build-all.sh"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",

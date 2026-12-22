@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { PostCard } from '../components/PostCard';
 import { Empty, ErrorState, Loading } from '../components/States';
@@ -7,6 +7,8 @@ import type { Post } from '../types';
 
 export function PostPage() {
   const { postId } = useParams();
+  const [params] = useSearchParams();
+  const highlightReplyId = params.get('reply');
   const [post, setPost] = useState<Post | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -19,6 +21,16 @@ export function PostPage() {
   useEffect(() => { load(); }, [load]);
   return <>
     <div className="page-header"><Link className="text-btn" to="/">← Về bảng tin</Link><h1>Bài viết</h1></div>
-    {loading ? <Loading /> : error ? <ErrorState message={error} retry={load} /> : post ? <PostCard initial={post} onUpdate={setPost} onDelete={() => setPost(null)} /> : <Empty title="Bài viết đã được gỡ" text="Bài viết này không còn hiển thị." />}
+    {loading ? <Loading /> : error ? <ErrorState message={error} retry={load} /> : post ? (
+      <PostCard
+        initial={post}
+        onUpdate={setPost}
+        onDelete={() => setPost(null)}
+        defaultRepliesOpen={Boolean(highlightReplyId)}
+        highlightReplyId={highlightReplyId}
+      />
+    ) : (
+      <Empty title="Bài viết đã được gỡ" text="Bài viết này không còn hiển thị." />
+    )}
   </>;
 }

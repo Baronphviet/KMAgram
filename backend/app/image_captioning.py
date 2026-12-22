@@ -45,7 +45,7 @@ def _generated_text(output: Any) -> str:
     return str(item or "").replace("<CAPTION>", "").strip()
 
 
-def suggest_image_caption(storage_path: str) -> str:
+def suggest_image_caption(storage_path: str, task: str = "<CAPTION>") -> str:
     try:
         from PIL import Image, UnidentifiedImageError
     except ImportError as exc:
@@ -60,14 +60,17 @@ def suggest_image_caption(storage_path: str) -> str:
 
     try:
         with _inference_lock:
-            output = get_caption_pipeline()(images=image, text="<CAPTION>")
+            output = get_caption_pipeline()(images=image, text=task)
     except CaptionModelUnavailableError:
         raise
     except Exception as exc:
+        if task != "<CAPTION>":
+            logger.warning("Florence task %s failed, falling back to <CAPTION>", task)
+            return suggest_image_caption(storage_path, task="<CAPTION>")
         logger.exception("Florence caption inference failed")
         raise CaptionGenerationError("Florence could not caption the image") from exc
 
-    caption = _generated_text(output)
+    caption = _generated_text(output).replace(task, "").strip()
     if not caption:
         raise CaptionGenerationError("Florence returned an empty caption")
-    return caption[:500]
+    return caption[:600]

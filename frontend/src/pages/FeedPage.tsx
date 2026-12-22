@@ -6,6 +6,7 @@ import { Empty, ErrorState, Loading } from '../components/States';
 import { Link } from 'react-router-dom';
 import { Avatar } from '../components/Avatar';
 import { StoryBar } from '../components/StoryBar';
+import { UserBadges } from '../components/UserBadges';
 import { useAuth } from '../App';
 
 export function FeedPage({ mode }: { mode: 'home' | 'following' | 'saved' | 'all' }) {
@@ -31,9 +32,34 @@ export function FeedPage({ mode }: { mode: 'home' | 'following' | 'saved' | 'all
     finally { setMoreBusy(false); }
   };
   useEffect(() => {
-    const addPost = (event: Event) => { if (mode !== 'saved') { setPosts((current) => [(event as CustomEvent<Post>).detail, ...current]); setTotal((current) => current + 1); } };
+    const addPost = (event: Event) => {
+      const created = (event as CustomEvent<Post>).detail;
+      if (!created || mode === 'saved' || mode === 'following') return;
+      setPosts((current) => {
+        if (current.some((item) => item.id === created.id)) return current;
+        setTotal((t) => t + 1);
+        return [created, ...current];
+      });
+    };
+    const updatePost = (event: Event) => {
+      const updated = (event as CustomEvent<Post>).detail;
+      if (!updated) return;
+      setPosts((current) => current.map((item) => (item.id === updated.id ? updated : item)));
+    };
+    const deletePost = (event: Event) => {
+      const deletedId = (event as CustomEvent<string>).detail;
+      if (!deletedId) return;
+      setPosts((current) => current.filter((item) => item.id !== deletedId));
+      setTotal((t) => Math.max(0, t - 1));
+    };
     window.addEventListener('kma:post-created', addPost);
-    return () => window.removeEventListener('kma:post-created', addPost);
+    window.addEventListener('kma:post-updated', updatePost);
+    window.addEventListener('kma:post-deleted', deletePost);
+    return () => {
+      window.removeEventListener('kma:post-created', addPost);
+      window.removeEventListener('kma:post-updated', updatePost);
+      window.removeEventListener('kma:post-deleted', deletePost);
+    };
   }, [mode]);
 
   const suggested = Array.from(new Map(posts.filter((post) => post.author.id !== user?.id).map((post) => [post.author.id, post.author])).values()).slice(0, 5);
@@ -49,9 +75,9 @@ export function FeedPage({ mode }: { mode: 'home' | 'following' | 'saved' | 'all
       {!loading && posts.length < total && !error && <button className="secondary-btn load-more" disabled={moreBusy} onClick={loadMore}>{moreBusy ? 'Đang tải...' : 'Xem thêm'}</button>}
     </section>
     {mode !== 'saved' && <aside className="suggestions">
-      {user && <Link className="current-account" to={`/${user.username}`}><Avatar user={user} size={44} /><span><b>{user.username}</b><small>{user.display_name}</small></span><em>Trang cá nhân</em></Link>}
+      {user && <Link className="current-account" to={`/${user.username}`}><Avatar user={user} size={44} /><span><b>{user.username}<UserBadges user={user} compact /></b><small>{user.display_name}</small></span><em>Trang cá nhân</em></Link>}
       <div className="suggestions-title"><b>Gợi ý cho bạn</b><Link to="/search">Xem tất cả</Link></div>
-      {suggested.map((person) => <Link className="suggestion-row" to={`/${person.username}`} key={person.id}><Avatar user={person} size={36} /><span><b>{person.username}</b><small>{person.followers_count != null ? `${person.followers_count} người theo dõi` : person.display_name}</small></span><em>Xem</em></Link>)}
+      {suggested.map((person) => <Link className="suggestion-row" to={`/${person.username}`} key={person.id}><Avatar user={person} size={36} /><span><b>{person.username}<UserBadges user={person} compact /></b><small>{person.followers_count != null ? `${person.followers_count} người theo dõi` : person.display_name}</small></span><em>Xem</em></Link>)}
       <p className="suggestions-footer">Giới thiệu · Trợ giúp · Quyền riêng tư<br />© 2026 KMAGRAM</p>
     </aside>}
   </div>;

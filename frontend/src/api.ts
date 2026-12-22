@@ -21,9 +21,26 @@ export function getApiUrl(): string {
   }
 }
 
+export function normalizeApiUrl(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  if (trimmed.startsWith('/')) {
+    return trimmed === '/api/v1' || trimmed.endsWith('/api/v1') ? trimmed : `${trimmed}/api/v1`;
+  }
+  let candidate = trimmed;
+  if (!/^https?:\/\//i.test(candidate)) {
+    const isLocalOrIp = /^(localhost|127\.0\.0\.1|(\d{1,3}\.){3}\d{1,3})(:\d+)?(\/|$)/i.test(candidate);
+    candidate = `${isLocalOrIp ? 'http' : 'https'}://${candidate}`;
+  }
+  if (!candidate.toLowerCase().endsWith('/api/v1')) {
+    candidate = `${candidate.replace(/\/+$/, '')}/api/v1`;
+  }
+  return candidate;
+}
+
 export function setApiUrl(url: string): string {
   const fallback = getDefaultApiUrl();
-  const normalized = url.trim().replace(/\/+$/, '');
+  const normalized = normalizeApiUrl(url);
   if (!normalized || normalized === fallback) {
     localStorage.removeItem(API_URL_STORAGE_KEY);
     return fallback;
@@ -41,10 +58,8 @@ export async function api<T>(path: string, options: Options = {}): Promise<T> {
 
 async function request<T>(path: string, options: Options, canRefresh: boolean): Promise<T> {
   const baseUrl = getApiUrl();
-  const isNgrok = typeof window !== 'undefined' && window.location.hostname.includes('ngrok');
   const headers = new Headers(options.headers);
   if (!(options.body instanceof FormData)) headers.set('Content-Type', 'application/json');
-  if (isNgrok) headers.set('ngrok-skip-browser-warning', '1');
   if (options.auth !== false) {
     const token = localStorage.getItem('access_token');
     if (token) headers.set('Authorization', `Bearer ${token}`);
@@ -55,7 +70,6 @@ async function request<T>(path: string, options: Options, canRefresh: boolean): 
       if (!refreshInFlight) {
         refreshInFlight = (async () => {
           const refreshHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
-          if (isNgrok) refreshHeaders['ngrok-skip-browser-warning'] = '1';
           const refreshed = await fetch(`${baseUrl}/auth/refresh`, {
             method: 'POST', headers: refreshHeaders,
             body: JSON.stringify({ refresh_token: localStorage.getItem('refresh_token') }),

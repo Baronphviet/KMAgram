@@ -48,6 +48,7 @@ class NotificationType(str, enum.Enum):
     POST = "post"
     LIKE = "like"
     REPLY = "reply"
+    MENTION = "mention"
     FOLLOW = "follow"
     REPOST = "repost"
     BOOKMARK = "bookmark"
@@ -73,6 +74,10 @@ class User(TimestampMixin, Base):
     status: Mapped[UserStatus] = mapped_column(Enum(UserStatus), default=UserStatus.ACTIVE, index=True)
     is_verified: Mapped[bool] = mapped_column(Boolean, default=False)
     is_private: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    email_verified: Mapped[bool] = mapped_column(Boolean, default=False, server_default="true")
+    last_password_email_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    preferred_language: Mapped[str] = mapped_column(String(10), default="vi", server_default="vi")
+    is_bot: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     ai_assistant_enabled: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="false"
     )
@@ -100,6 +105,22 @@ class PasswordResetToken(Base):
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class EmailVerificationCode(Base):
+    __tablename__ = "email_verification_codes"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    email: Mapped[str] = mapped_column(String(320), index=True)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    purpose: Mapped[str] = mapped_column(String(32), index=True)
+    code_hash: Mapped[str] = mapped_column(String(64))
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (Index("ix_email_verification_lookup", "email", "purpose", "created_at"),)
 
 
 class Post(TimestampMixin, Base):
@@ -133,7 +154,7 @@ class Reply(TimestampMixin, Base):
     parent_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("replies.id", ondelete="CASCADE"), index=True
     )
-    content: Mapped[str] = mapped_column(String(500))
+    content: Mapped[str] = mapped_column(Text)
 
     post: Mapped[Post] = relationship(back_populates="replies")
     author: Mapped[User] = relationship()
@@ -199,6 +220,9 @@ class Notification(Base):
     type: Mapped[NotificationType] = mapped_column(Enum(NotificationType))
     message: Mapped[str] = mapped_column(String(255))
     post_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("posts.id", ondelete="CASCADE"))
+    reply_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("replies.id", ondelete="CASCADE"), index=True
+    )
     target_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     is_read: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -212,6 +236,7 @@ class Report(TimestampMixin, Base):
 
     id: Mapped[uuid.UUID] = uuid_pk()
     reporter_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    category: Mapped[str] = mapped_column(String(32), default="post", server_default="post", index=True)
     post_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("posts.id", ondelete="CASCADE"), index=True)
     user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     reason: Mapped[str] = mapped_column(String(80))
@@ -219,12 +244,24 @@ class Report(TimestampMixin, Base):
     status: Mapped[ReportStatus] = mapped_column(Enum(ReportStatus), default=ReportStatus.OPEN, index=True)
     moderator_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     resolution_note: Mapped[str | None] = mapped_column(Text)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
 
     reporter: Mapped[User] = relationship(foreign_keys=[reporter_id])
+    moderator: Mapped[User | None] = relationship(foreign_keys=[moderator_id])
 
     __table_args__ = (
         UniqueConstraint("reporter_id", "post_id", name="uq_reporter_post"),
         UniqueConstraint("reporter_id", "user_id", name="uq_reporter_user"),
+    )
+
+
+class AppSetting(Base):
+    __tablename__ = "app_settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(String(255))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
 
 
@@ -286,6 +323,28 @@ class DirectMessage(Base):
 
     conversation: Mapped[Conversation] = relationship(back_populates="messages")
     sender: Mapped[User] = relationship()
+    shared_post: Mapped[Post | None] = relationship(foreign_keys=[shared_post_id])
+    reactions: Mapped[list["DirectMessageReaction"]] = relationship(
+        back_populates="message", cascade="all, delete-orphan"
+    )
+
+
+class DirectMessageReaction(Base):
+    __tablename__ = "direct_message_reactions"
+
+    message_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("direct_messages.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    emoji: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    message: Mapped[DirectMessage] = relationship(back_populates="reactions")
+    user: Mapped[User] = relationship()
+
+    __table_args__ = (Index("ix_dm_reactions_message", "message_id"),)
 
 
 class FollowRequest(Base):

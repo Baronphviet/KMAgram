@@ -6,11 +6,14 @@ import type { Post, UserSummary } from '../types';
 import { Avatar } from './Avatar';
 import { Composer } from './Composer';
 import { api, getWsUrl } from '../api';
+import { playMessageSound, playNotificationSound } from '../utils/sound';
 
 type RealtimeToast = {
   id: number;
+  kind?: 'notification' | 'message' | 'success';
+  title?: string;
   message: string;
-  post_id?: string | null;
+  route: string;
   actor?: UserSummary | null;
 };
 
@@ -49,6 +52,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
   }, [location.pathname]);
   useEffect(() => {
+    window.electronAPI?.setUnreadCount(unreadNotifications + unreadMessages).catch(() => undefined);
+  }, [unreadNotifications, unreadMessages]);
+  useEffect(() => {
+    if (!window.electronAPI?.onNavigate) return;
+    return window.electronAPI.onNavigate((route) => {
+      if (route) navigate(route);
+    });
+  }, [navigate]);
+  const locationRef = useRef(location.pathname);
+  locationRef.current = location.pathname;
+
+  const pushToast = (next: RealtimeToast) => {
+    setToast(next);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 5000);
+  };
+
+  useEffect(() => {
     if (!user?.id) return;
     let closed = false;
     let ws: WebSocket | null = null;
@@ -66,16 +87,54 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           if (payload.type === 'notification.created') {
             setUnreadNotifications((c) => c + 1);
             window.dispatchEvent(new CustomEvent('kma:notification-received', { detail: payload }));
-            setToast({
+            const route = payload.post_id
+              ? `/posts/${payload.post_id}${payload.reply_id ? `?reply=${payload.reply_id}` : ''}`
+              : '/activity';
+            playNotificationSound();
+            pushToast({
               id: Date.now(),
+              kind: 'notification',
+              title: 'Thông báo mới',
               message: payload.message || 'Bạn có thông báo mới',
-              post_id: payload.post_id,
+              route,
               actor: payload.actor,
             });
-            if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-            toastTimerRef.current = window.setTimeout(() => setToast(null), 4500);
+            if (window.electronAPI?.isDesktop && (document.hidden || !document.hasFocus())) {
+              window.electronAPI.showNotification({
+                title: 'KMAgram',
+                body: payload.message || 'Bạn có thông báo mới',
+                route,
+              }).catch(() => undefined);
+            }
+          } else if (payload.type === 'post.reply_created') {
+            window.dispatchEvent(new CustomEvent('kma:reply-created', { detail: payload }));
           } else if (payload.type === 'message.created' || payload.type === 'conversation.read') {
             window.dispatchEvent(new Event('kma:messages-changed'));
+            if (payload.type === 'message.created' && payload.message?.sender?.id !== user.id) {
+              const sender = payload.message?.sender?.display_name || 'Tin nhắn mới';
+              const body = payload.message?.content
+                || (payload.message?.shared_post_id ? 'Đã chia sẻ một bài viết' : 'Đã gửi một hình ảnh');
+              const convRoute = `/messages/${payload.conversation_id}`;
+              const viewingThisConv = locationRef.current === convRoute;
+              if (!viewingThisConv) {
+                playMessageSound();
+                pushToast({
+                  id: Date.now(),
+                  kind: 'message',
+                  title: sender,
+                  message: body,
+                  route: convRoute,
+                  actor: payload.message?.sender,
+                });
+              }
+              if (window.electronAPI?.isDesktop && (document.hidden || !document.hasFocus())) {
+                window.electronAPI.showNotification({
+                  title: sender,
+                  body,
+                  route: convRoute,
+                }).catch(() => undefined);
+              }
+            }
           }
         } catch {
           // ignore malformed WS payload
@@ -112,7 +171,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const created = (post: Post) => {
     window.dispatchEvent(new CustomEvent('kma:post-created', { detail: post }));
     setCreateOpen(false);
-    if (post.is_short) navigate('/shorts');
+    if (post.is_short) {
+      navigate('/shorts');
+      return;
+    }
+    const onFeedOrOwnProfile =
+      location.pathname === '/' ||
+      location.pathname === '/posts' ||
+      location.pathname === `/${user?.username}`;
+    if (!onFeedOrOwnProfile) {
+      pushToast({
+        id: Date.now(),
+        kind: 'success',
+        title: 'Đã đăng bài viết mới',
+        message: post.content ? post.content.slice(0, 80) : 'Nhấn để xem bài viết vừa đăng.',
+        route: `/posts/${post.id}`,
+        actor: user,
+      });
+    }
   };
 
   const feedRoute = ['/', '/following', '/saved', '/shorts', '/posts'].includes(location.pathname);
@@ -167,22 +243,31 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <NavLink to={`/${user?.username}`} aria-label="Trang cá nhân"><UserRound /></NavLink>
       </nav>
       {toast && (
-        <div className="realtime-toast" role="status" aria-live="polite">
+        <div
+          key={toast.id}
+          className={`realtime-toast prominent toast-${toast.kind || 'notification'}`}
+          role="status"
+          aria-live="polite"
+        >
           <button
             type="button"
             className="realtime-toast-body"
             onClick={() => {
-              const target = toast.post_id ? `/posts/${toast.post_id}` : '/activity';
+              const target = toast.route || '/activity';
               setToast(null);
               navigate(target);
             }}
           >
-            {toast.actor ? <Avatar user={toast.actor} size={32} /> : <Heart size={18} />}
-            <span>{toast.message}</span>
+            {toast.actor ? <Avatar user={toast.actor} size={36} /> : <Heart size={18} />}
+            <span className="realtime-toast-copy">
+              {toast.title && <b>{toast.title}</b>}
+              <small>{toast.message}</small>
+            </span>
           </button>
           <button type="button" className="icon-btn" onClick={() => setToast(null)} aria-label="Đóng thông báo">
             <X size={16} />
           </button>
+          <span className="realtime-toast-progress" aria-hidden="true" />
         </div>
       )}
       {createOpen && (

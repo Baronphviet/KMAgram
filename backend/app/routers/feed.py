@@ -13,7 +13,11 @@ router = APIRouter(prefix="/feed", tags=["Feed"])
 
 def active_user_by_username(db: Session, username: str) -> User:
     target = db.scalar(
-        select(User).where(User.username == username.lower(), User.status == UserStatus.ACTIVE)
+        select(User).where(
+            func.lower(User.username) == username.strip().lower(),
+            User.status == UserStatus.ACTIVE,
+            ~User.is_bot,
+        )
     )
     if not target:
         raise HTTPException(status_code=404, detail="User not found")
