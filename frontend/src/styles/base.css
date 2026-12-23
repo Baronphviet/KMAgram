@@ -400,8 +400,19 @@ button:disabled {
 }
 
 /* Dialogs & Modals */
+.feature-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: var(--backdrop);
+  backdrop-filter: blur(4px);
+}
+
 .feature-dialog {
-  width: min(calc(100% - 32px), 500px);
+  width: min(100%, 500px);
   max-height: 88dvh;
   margin: auto;
   padding: 0;
@@ -413,9 +424,58 @@ button:disabled {
   overflow: auto;
 }
 
-.feature-dialog::backdrop {
-  background: var(--backdrop);
+.confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(0, 0, 0, 0.62);
   backdrop-filter: blur(4px);
+}
+
+.confirm-dialog {
+  width: min(100%, 400px);
+  padding: 22px 22px 18px;
+  border-radius: var(--radius-lg);
+  background: var(--dialog-bg);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.confirm-dialog h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.confirm-dialog p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.primary-btn.danger-btn {
+  background: #ef4444;
+  color: #ffffff;
+}
+
+.primary-btn.danger-btn:hover:not(:disabled) {
+  background: #dc2626;
 }
 
 .feature-dialog > header {
@@ -512,6 +572,7 @@ button:disabled {
 .post-view-dialog {
   position: relative;
   width: min(100%, 540px);
+  min-height: 240px;
   max-height: 92dvh;
   overflow: auto;
   background: var(--dialog-bg);

@@ -7,6 +7,7 @@ import { useAuth } from '../App';
 import { Avatar } from '../components/Avatar';
 import { Dialog } from '../components/Dialog';
 import { EmojiPicker } from '../components/EmojiPicker';
+import { RichText } from '../components/RichText';
 import { Empty, ErrorState, Loading } from '../components/States';
 import { UserBadges } from '../components/UserBadges';
 import type { Conversation, DirectMessage, Media, MessageReaction, Page, User } from '../types';
@@ -33,6 +34,8 @@ export function MessagesPage() {
   const [searchUsers, setSearchUsers] = useState<User[]>([]);
   const [searching, setSearching] = useState(false);
   const [kmaiWaiting, setKmaiWaiting] = useState(false);
+  const [kmaiStatusText, setKmaiStatusText] = useState('');
+  const [kmaiSlowMode, setKmaiSlowMode] = useState(false);
   const [reactingMsgId, setReactingMsgId] = useState<string | null>(null);
   const [showExtraReacts, setShowExtraReacts] = useState(false);
 
@@ -77,10 +80,16 @@ export function MessagesPage() {
   useEffect(() => {
     if (!conversationId) {
       setMessages([]);
+      setKmaiWaiting(false);
+      setKmaiStatusText('');
+      setKmaiSlowMode(false);
       return;
     }
     let active = true;
     setLoadingMsgs(true);
+    setKmaiWaiting(false);
+    setKmaiStatusText('');
+    setKmaiSlowMode(false);
     setError('');
     api<DirectMessage[]>(`/messages/conversations/${conversationId}/messages?limit=100`)
       .then((data) => {
@@ -132,6 +141,8 @@ export function MessagesPage() {
               setMessages((prev) => (prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]));
               if (incoming.sender.is_bot || incoming.sender.username?.toLowerCase() === 'kmai') {
                 setKmaiWaiting(false);
+                setKmaiStatusText('');
+                setKmaiSlowMode(false);
               }
               if (incoming.sender.id !== me?.id) {
                 playMessageSound();
@@ -160,6 +171,12 @@ export function MessagesPage() {
               return updated;
             });
             window.dispatchEvent(new Event('kma:messages-changed'));
+          } else if (payload.type === 'kmai.status') {
+            if (payload.conversation_id === activeConvIdRef.current && payload.message) {
+              setKmaiWaiting(true);
+              setKmaiStatusText(String(payload.message));
+              setKmaiSlowMode(payload.stage === 'analyzing_image');
+            }
           } else if (payload.type === 'message.reaction_updated' && payload.message_id) {
             if (payload.conversation_id === activeConvIdRef.current) {
               setMessages((prev) =>
@@ -276,7 +293,11 @@ export function MessagesPage() {
       syncConvAfterSend(created);
       setText('');
       playMessageSound();
-      if (isKmaiChat) setKmaiWaiting(true);
+      if (isKmaiChat) {
+        setKmaiWaiting(true);
+        setKmaiStatusText('');
+        setKmaiSlowMode(false);
+      }
       window.dispatchEvent(new Event('kma:messages-changed'));
     } catch (reason) {
       setError((reason as Error).message);
@@ -301,7 +322,13 @@ export function MessagesPage() {
       syncConvAfterSend(created);
       setText('');
       playMessageSound();
-      if (isKmaiChat) setKmaiWaiting(true);
+      if (isKmaiChat) {
+        setKmaiWaiting(true);
+        setKmaiStatusText(
+          'Có hình ảnh cần phân tích — KMAI sẽ mất thêm thời gian và phản hồi lâu hơn bình thường, bạn vui lòng chờ một chút nhé...',
+        );
+        setKmaiSlowMode(true);
+      }
       window.dispatchEvent(new Event('kma:messages-changed'));
     } catch (reason) {
       setError((reason as Error).message);
@@ -335,7 +362,7 @@ export function MessagesPage() {
   const renderLastPreview = (conv: Conversation) => {
     const last = conv.last_message;
     if (!last) return `@${conv.peer.username}`;
-    if (last.content) return last.content;
+    if (last.content) return last.content.replace(/\s+/g, ' ').trim();
     if (last.shared_post_id) return '[Đã chia sẻ một bài viết]';
     if (last.media_url) return '[Hình ảnh]';
     return `@${conv.peer.username}`;
@@ -534,7 +561,7 @@ export function MessagesPage() {
                                 <img src={resolveMediaUrl(msg.media_url)} alt="Ảnh đính kèm" className="message-media" loading="lazy" />
                               </a>
                             )}
-                            {msg.content && <p>{msg.content}</p>}
+                            {msg.content && <p><RichText text={msg.content} /></p>}
                             <small className="message-time">
                               {new Date(msg.created_at).toLocaleTimeString('vi-VN', {
                                 hour: '2-digit',
@@ -628,9 +655,9 @@ export function MessagesPage() {
                 })
               )}
               {kmaiWaiting && (
-                <div className="kmai-thinking-row" role="status">
+                <div className={`kmai-thinking-row ${kmaiSlowMode ? 'is-slow' : ''}`} role="status">
                   <Sparkles size={14} className="spin-slow" />
-                  <span>KMAI đang soạn câu trả lời...</span>
+                  <span>{kmaiStatusText || 'KMAI đang soạn câu trả lời...'}</span>
                 </div>
               )}
               <div ref={threadEndRef} />

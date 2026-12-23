@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../App';
 import { Avatar } from '../components/Avatar';
+import { useConfirm } from '../components/ConfirmDialog';
 import { Empty, ErrorState, Loading } from '../components/States';
 import { UserBadges } from '../components/UserBadges';
 import type { FollowRequest, Notification, Page, Post } from '../types';
@@ -11,6 +12,7 @@ import type { FollowRequest, Notification, Page, Post } from '../types';
 const icons = { post: FileText, like: Heart, reply: MessageCircle, mention: AtSign, follow: UserPlus, repost: Repeat2, bookmark: Bookmark, moderation: Bell };
 
 export function ActivityPage() {
+  const confirm = useConfirm();
   const { user } = useAuth();
   const [items, setItems] = useState<Notification[]>([]);
   const [followRequests, setFollowRequests] = useState<FollowRequest[]>([]);
@@ -69,7 +71,15 @@ export function ActivityPage() {
 
   const act = async (action: 'all' | 'read' | 'delete', item?: Notification) => {
     if (busy || loading) return;
-    if (action === 'delete' && !window.confirm('Xóa thông báo này?')) return;
+    if (action === 'delete') {
+      const ok = await confirm({
+        title: 'Xóa thông báo',
+        message: 'Bạn có chắc muốn xóa thông báo này?',
+        confirmLabel: 'Xóa thông báo',
+        danger: true,
+      });
+      if (!ok) return;
+    }
     setBusy(true); setError('');
     try {
       if (action === 'all') {

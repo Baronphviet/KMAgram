@@ -122,6 +122,7 @@ def reply_out(
     viewer: User | None = None,
     *,
     kmai_triggered: bool = False,
+    kmai_notice: str | None = None,
 ) -> ReplyOut:
     likes = db.scalar(select(func.count()).select_from(ReplyLike).where(ReplyLike.reply_id == reply.id)) or 0
     liked = bool(viewer and db.get(ReplyLike, {"user_id": viewer.id, "reply_id": reply.id}))
@@ -134,6 +135,7 @@ def reply_out(
         likes_count=likes,
         liked=liked,
         kmai_triggered=kmai_triggered,
+        kmai_notice=kmai_notice,
         created_at=reply.created_at,
         updated_at=reply.updated_at,
     )

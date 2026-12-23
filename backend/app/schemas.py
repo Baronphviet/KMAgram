@@ -181,6 +181,7 @@ class ReplyOut(ORMModel):
     likes_count: int = 0
     liked: bool = False
     kmai_triggered: bool = False
+    kmai_notice: str | None = None
     created_at: datetime
     updated_at: datetime
 

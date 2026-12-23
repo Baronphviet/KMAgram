@@ -6,6 +6,7 @@ import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../App';
 import { Avatar } from '../components/Avatar';
+import { useConfirm } from '../components/ConfirmDialog';
 import { ModerationActions } from '../components/ModerationActions';
 import { Empty, ErrorState, Loading } from '../components/States';
 import { UserBadges } from '../components/UserBadges';
@@ -72,6 +73,7 @@ function ReportCard({
   onResolved: (report: Report, feedback: string) => void;
   onDeleted: (reportId: string) => void;
 }) {
+  const confirm = useConfirm();
   const [note, setNote] = useState(report.resolution_note || '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -114,7 +116,13 @@ function ReportCard({
 
   const remove = async () => {
     if (busy) return;
-    if (!window.confirm('Xóa vĩnh viễn thẻ báo cáo đã hoàn thành này?')) return;
+    const ok = await confirm({
+      title: 'Xóa báo cáo',
+      message: 'Xóa vĩnh viễn thẻ báo cáo đã hoàn thành này?',
+      confirmLabel: 'Xóa báo cáo',
+      danger: true,
+    });
+    if (!ok) return;
     setBusy(true); setError('');
     try {
       await api(`/admin/reports/${report.id}`, { method: 'DELETE' });
@@ -229,6 +237,7 @@ function ReportCard({
 
 export function AdminPage() {
   const { user } = useAuth();
+  const confirm = useConfirm();
   const navigate = useNavigate();
   const [section, setSection] = useState<'users' | 'reports'>('users');
 
@@ -336,7 +345,13 @@ export function AdminPage() {
       unban: `Kích hoạt / mở khóa lại tài khoản @${targetUser.username}?`,
       delete: `XÓA VĨNH VIỄN tài khoản @${targetUser.username}? Mọi bài viết, tin nhắn và dữ liệu liên quan sẽ bị xóa sạch và không thể khôi phục.`,
     };
-    if (!window.confirm(confirmText[action])) return;
+    const ok = await confirm({
+      title: action === 'delete' ? 'Xóa vĩnh viễn tài khoản' : 'Xác nhận thao tác',
+      message: confirmText[action],
+      confirmLabel: action === 'delete' ? 'Xóa vĩnh viễn' : 'Xác nhận',
+      danger: action === 'delete' || action === 'ban',
+    });
+    if (!ok) return;
     setActingUserId(targetUser.id);
     setUsersError('');
     setUsersNotice('');
@@ -378,7 +393,13 @@ export function AdminPage() {
     const prompt = nextRole === 'admin'
       ? `Cấp quyền Quản trị viên (ADMIN) cho @${targetUser.username}? Tài khoản sẽ mặc định có tích xanh.`
       : `Gỡ quyền Quản trị viên của @${targetUser.username}?`;
-    if (!window.confirm(prompt)) return;
+    const ok = await confirm({
+      title: nextRole === 'admin' ? 'Cấp quyền Admin' : 'Gỡ quyền Admin',
+      message: prompt,
+      confirmLabel: nextRole === 'admin' ? 'Cấp quyền' : 'Gỡ quyền',
+      danger: nextRole !== 'admin',
+    });
+    if (!ok) return;
 
     setActingUserId(targetUser.id);
     setUsersError('');

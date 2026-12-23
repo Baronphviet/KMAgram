@@ -5,6 +5,7 @@ import { api } from '../api';
 import { useAuth } from '../App';
 import type { StoryGroup, StoryViewer as StoryViewerItem } from '../types';
 import { Avatar } from './Avatar';
+import { useConfirm } from './ConfirmDialog';
 import { UserBadges } from './UserBadges';
 import { resolveMediaUrl } from '../utils/urls';
 
@@ -24,6 +25,7 @@ export function StoryViewer({
   onDeleted: (storyId: string) => void;
 }) {
   const { user } = useAuth();
+  const confirm = useConfirm();
   const [groupIndex, setGroupIndex] = useState(initialGroupIndex);
   const [storyIndex, setStoryIndex] = useState(() => {
     const firstUnseen = groups[initialGroupIndex]?.stories.findIndex((s) => !s.viewed) ?? -1;
@@ -128,8 +130,18 @@ export function StoryViewer({
   };
 
   const handleDelete = async () => {
-    if (!currentStory || !window.confirm('Xóa tin này?')) return;
+    if (!currentStory) return;
     setPaused(true);
+    const ok = await confirm({
+      title: 'Xóa tin',
+      message: 'Bạn có chắc muốn xóa tin này?',
+      confirmLabel: 'Xóa tin',
+      danger: true,
+    });
+    if (!ok) {
+      setPaused(false);
+      return;
+    }
     try {
       await api(`/stories/${currentStory.id}`, { method: 'DELETE' });
       onDeleted(currentStory.id);

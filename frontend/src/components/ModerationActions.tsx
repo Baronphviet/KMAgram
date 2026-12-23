@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { api } from '../api';
 import { useAuth } from '../App';
+import { useConfirm } from './ConfirmDialog';
 
 export function ModerationActions({ target, onRemoved }: {
   target: { kind: 'posts' | 'users'; id: string }; onRemoved?: () => void;
 }) {
   const { user } = useAuth();
+  const confirm = useConfirm();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -23,11 +25,14 @@ export function ModerationActions({ target, onRemoved }: {
       unban: 'Mở khóa tài khoản',
       deactivate: 'Vô hiệu hóa tài khoản',
     };
-    if (
-      ['block', 'delete', 'ban', 'deactivate'].includes(action) &&
-      !window.confirm(`${labels[action]} này?${action === 'delete' ? ' Thao tác này không thể hoàn tác.' : ''}`)
-    ) {
-      return;
+    if (['block', 'delete', 'ban', 'deactivate'].includes(action)) {
+      const ok = await confirm({
+        title: labels[action],
+        message: `${labels[action]} này?${action === 'delete' ? ' Thao tác này không thể hoàn tác.' : ''}`,
+        confirmLabel: labels[action],
+        danger: ['delete', 'ban'].includes(action),
+      });
+      if (!ok) return;
     }
     setBusy(true); setError(''); setMessage('');
     try {

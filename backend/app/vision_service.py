@@ -135,6 +135,18 @@ async def analyze_images_for_kmai(
     if not selected:
         return []
 
+    is_deep_query = bool(_DEEP_VISUAL_RE.search(user_prompt or ""))
+    vl_cache_key = (
+        "vl:" + ",".join(str(media.id) for _, media in selected)
+        if not is_deep_query
+        else ""
+    )
+    if vl_cache_key:
+        cached_vl = _get_cached_caption(vl_cache_key)
+        if cached_vl:
+            logger.info("KMAI vision cache hit for %s", vl_cache_key)
+            return [cached_vl]
+
     # Tier 1: NVIDIA NIM Vision-Language model (single batched call)
     content_parts: list[dict[str, Any]] = [
         {
@@ -167,6 +179,8 @@ async def analyze_images_for_kmai(
             )
             if text:
                 logger.info("KMAI vision succeeded with NVIDIA model %s", used_model)
+                if vl_cache_key:
+                    _set_cached_caption(vl_cache_key, text)
                 return [text]
         except (AIUnavailableError, AIProviderError) as exc:
             logger.warning("NVIDIA VL unavailable (%s), falling back to local Florence-2", exc)
@@ -183,7 +197,7 @@ async def analyze_images_for_kmai(
             caption = await run_in_threadpool(
                 suggest_image_caption,
                 media.storage_path,
-                "<MORE_DETAILED_CAPTION>",
+                "<DETAILED_CAPTION>",
             )
             _set_cached_caption(cache_key, caption)
             descriptions.append(f"Ảnh #{idx}: {caption}")
@@ -194,6 +208,12 @@ async def analyze_images_for_kmai(
 
 
 async def analyze_single_image_path(storage_path: str, user_prompt: str = "") -> str | None:
+    cache_key = f"dm:{Path(storage_path).name}"
+    cached = _get_cached_caption(cache_key)
+    if cached:
+        logger.info("KMAI DM vision cache hit for %s", cache_key)
+        return cached
+
     b64 = await run_in_threadpool(_encode_resized_jpeg_b64, storage_path)
     if b64 and settings.vision_models:
         try:
@@ -218,10 +238,14 @@ async def analyze_single_image_path(storage_path: str, user_prompt: str = "") ->
                 max_tokens=350,
             )
             if text:
+                _set_cached_caption(cache_key, text)
                 return text
         except (AIUnavailableError, AIProviderError):
             pass
     try:
-        return await run_in_threadpool(suggest_image_caption, storage_path, "<MORE_DETAILED_CAPTION>")
+        caption = await run_in_threadpool(suggest_image_caption, storage_path, "<DETAILED_CAPTION>")
+        if caption:
+            _set_cached_caption(cache_key, caption)
+        return caption
     except (CaptionModelUnavailableError, CaptionGenerationError):
         return None

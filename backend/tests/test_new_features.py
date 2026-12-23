@@ -830,3 +830,230 @@ def test_direct_message_reactions_toggle_switch_and_permissions(client, register
         json={"emoji": "👍"},
     )
     assert bad.status_code == 403
+
+
+def test_kmai_plain_text_output_strips_markdown():
+    sample = (
+        "Đúng rồi! Bài viết của [@mathlgn_287](https://kmagram.tail72efea.ts.net/mathlgn_287) "
+        "mang thông điệp rất tích cực về việc **không bao giờ bỏ cuộc**. "
+        "Một vài ý chính: - **Thất bại là cơ hội** để học hỏi và mạnh mẽ hơn. "
+        "- **Thành công không đến sau một đêm** — cần kiên nhẫn, quyết tâm và nỗ lực liên tục. "
+        "- **Đừng sợ sai lầm** — hãy chấp nhận đó là một phần tự nhiên của quá trình phát triển bản thân. "
+        "Ngoài ra `2 * 3 = 6` và biến snake_case vẫn giữ nguyên."
+    )
+    cleaned = kmai_service.normalize_plain_text_output(sample)
+    assert "**" not in cleaned
+    assert "`" not in cleaned
+    assert "](https://" not in cleaned
+    assert "@mathlgn_287" in cleaned
+    assert "2 * 3 = 6" in cleaned
+    assert "snake_case" in cleaned
+    assert "\n• Thất bại là cơ hội để học hỏi và mạnh mẽ hơn." in cleaned
+    assert "\n• Thành công không đến sau một đêm" in cleaned
+    assert "\n• Đừng sợ sai lầm" in cleaned
+
+    md_links_and_headings = "### Tiêu đề\nXem tại [Wikipedia](https://vi.wikipedia.org/wiki/Python)\n- *Mục một*\n* __Mục hai__"
+    cleaned2 = kmai_service.normalize_plain_text_output(md_links_and_headings)
+    assert "###" not in cleaned2
+    assert "Wikipedia (https://vi.wikipedia.org/wiki/Python)" in cleaned2
+    assert "• Mục một" in cleaned2
+    assert "• Mục hai" in cleaned2
+    assert "*" not in cleaned2
+    assert "__" not in cleaned2
+
+
+def test_kmai_video_unsupported_and_image_slow_notice(client, registered, monkeypatch):
+    from app.models import Media
+
+    kmai_service.reset_kmai_state()
+    user_data, headers = registered
+    user_id = uuid.UUID(user_data["user"]["id"])
+
+    with TestingSession() as db:
+        vid_post = Post(author_id=user_id, content="", is_short=True)
+        db.add(vid_post)
+        db.flush()
+        db.add(
+            Media(
+                owner_id=user_id,
+                post_id=vid_post.id,
+                url="/uploads/demo.mp4",
+                storage_path="/tmp/demo.mp4",
+                mime_type="video/mp4",
+                size_bytes=1234,
+                position=0,
+            )
+        )
+
+        img_post = Post(author_id=user_id, content="Ảnh hôm nay đẹp quá!", is_short=False)
+        db.add(img_post)
+        db.flush()
+        db.add(
+            Media(
+                owner_id=user_id,
+                post_id=img_post.id,
+                url="/uploads/pic.webp",
+                storage_path="/tmp/pic.webp",
+                mime_type="image/webp",
+                size_bytes=1234,
+                position=0,
+            )
+        )
+        db.commit()
+        vid_post_id = vid_post.id
+        img_post_id = img_post.id
+
+    # Video-only post returns unsupported immediately without calling LLM
+    mock_chat = AsyncMock(return_value=("should not be called", "mock"))
+    monkeypatch.setattr(kmai_service, "chat_completion", mock_chat)
+    with TestingSession() as db:
+        loaded_vid = db.get(Post, vid_post_id)
+        loaded_vid.author = db.get(User, user_id)
+        ans = asyncio.run(
+            kmai_service.generate_kmai_reply(
+                post=loaded_vid,
+                comments=[],
+                user_prompt="@KMAI tóm tắt video này",
+                requester_id=user_id,
+            )
+        )
+    assert ans == kmai_service.VIDEO_UNSUPPORTED_MESSAGE
+    assert mock_chat.await_count == 0
+
+    # Reply API on image post returns kmai_notice immediately
+    monkeypatch.setattr(kmai_service, "process_kmai_mention_background", lambda *args: None)
+    rep = client.post(
+        f"/api/v1/posts/{img_post_id}/replies",
+        headers=headers,
+        json={"content": "@KMAI xem ảnh này có gì"},
+    )
+    assert rep.status_code == 201, rep.text
+    assert rep.json()["kmai_triggered"] is True
+    assert "hình ảnh" in (rep.json()["kmai_notice"] or "").lower()
+    assert "lâu hơn" in (rep.json()["kmai_notice"] or "").lower()
+
+    # Background task emits WS kmai.status before analyzing image
+    emitted: list[dict] = []
+
+    async def fake_send(uid, payload):
+        emitted.append(payload)
+
+    monkeypatch.setattr(kmai_service.manager, "send_to_user", fake_send)
+    monkeypatch.setattr(kmai_service, "analyze_images_for_kmai", AsyncMock(return_value=["Ảnh phong cảnh"]))
+    monkeypatch.setattr(kmai_service, "chat_completion", AsyncMock(return_value=("Đây là ảnh phong cảnh đẹp.", "mock")))
+    kmai_service.reset_kmai_state()
+    with TestingSession() as db:
+        loaded_img = db.get(Post, img_post_id)
+        loaded_img.author = db.get(User, user_id)
+        res_img = asyncio.run(
+            kmai_service.generate_kmai_reply(
+                post=loaded_img,
+                comments=[],
+                user_prompt="@KMAI xem ảnh này có gì",
+                requester_id=user_id,
+                emit_status=True,
+            )
+        )
+    assert "phong cảnh" in res_img
+    assert any(p.get("type") == "kmai.status" and p.get("stage") == "analyzing_image" for p in emitted)
+
+    # Video URL helper works for DM checks
+    assert kmai_service.is_video_url("/uploads/clip.mp4?v=1") is True
+    assert kmai_service.is_video_url("/uploads/photo.webp") is False
+
+
+def test_kmai_external_search_wiki_news_and_timeout(monkeypatch):
+    from app import web_search_service
+
+    web_search_service.reset_search_cache()
+
+    # Weather is intentionally NOT routed to external search
+    assert web_search_service.plan_external_search("Thời tiết Hà Nội hôm nay?", dm_mode=True) is None
+    # Internal post summary is NOT routed
+    assert web_search_service.plan_external_search("@KMAI tóm tắt bài viết này", dm_mode=False) is None
+
+    # Entity lookup routing
+    plan_entity = web_search_service.plan_external_search("Ca sĩ Sơn Tùng M-TP sinh năm nào?", dm_mode=True)
+    assert plan_entity is not None and plan_entity.kind == "entity_lookup"
+    assert "Sơn Tùng" in plan_entity.wiki_query
+
+    # News routing
+    plan_news = web_search_service.plan_external_search("Tin tức bóng đá mới nhất hôm nay", dm_mode=True)
+    assert plan_news is not None and plan_news.kind == "realtime_news"
+    assert plan_news.query == "bóng đá"
+
+    class FakeResp:
+        def __init__(self, *, status_code=200, json_data=None, text=""):
+            self.status_code = status_code
+            self._json = json_data
+            self.text = text
+
+        def json(self):
+            return self._json
+
+    calls: list[str] = []
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, url, params=None):
+            calls.append(url)
+            if "wikipedia.org" in url:
+                if params and params.get("list") == "search":
+                    return FakeResp(json_data={"query": {"search": [{"title": "Sơn Tùng M-TP"}]}})
+                return FakeResp(
+                    json_data={
+                        "query": {
+                            "pages": {
+                                "1": {
+                                    "title": "Sơn Tùng M-TP",
+                                    "extract": "Nguyễn Thanh Tùng (sinh năm 1994), nghệ danh Sơn Tùng M-TP, là một ca sĩ Việt Nam.",
+                                    "fullurl": "https://vi.wikipedia.org/wiki/S%C6%A1n_T%C3%B9ng_M-TP",
+                                }
+                            }
+                        }
+                    }
+                )
+            if "news.google.com/rss" in url:
+                rss = """<?xml version="1.0" encoding="UTF-8"?>
+                <rss version="2.0"><channel>
+                  <item>
+                    <title>Đội tuyển Việt Nam thắng trận giao hữu - VnExpress</title>
+                    <source>VnExpress</source>
+                    <pubDate>Wed, 23 Dec 2026 10:00:00 GMT</pubDate>
+                  </item>
+                </channel></rss>"""
+                return FakeResp(text=rss)
+            return FakeResp(status_code=404)
+
+    monkeypatch.setattr(web_search_service.httpx, "AsyncClient", FakeAsyncClient)
+
+    # Wikipedia lookup + cache hit on second call
+    ctx1, _ = asyncio.run(web_search_service.search_external_context("Ca sĩ Sơn Tùng M-TP là ai?", dm_mode=True))
+    assert "Wikipedia Tiếng Việt" in ctx1 and "1994" in ctx1
+    wiki_calls_after_first = len(calls)
+    ctx2, _ = asyncio.run(web_search_service.search_external_context("Ca sĩ Sơn Tùng M-TP là ai?", dm_mode=True))
+    assert ctx2 == ctx1 and len(calls) == wiki_calls_after_first
+
+    # Google News RSS lookup
+    news_ctx, _ = asyncio.run(web_search_service.search_external_context("Tin tức bóng đá mới nhất hôm nay", dm_mode=True))
+    assert "Google News RSS" in news_ctx and "Đội tuyển Việt Nam" in news_ctx
+
+    # Timeout fails gracefully without raising
+    web_search_service.reset_search_cache()
+
+    async def slow_run(_plan):
+        await asyncio.sleep(5)
+        return "never"
+
+    monkeypatch.setattr(web_search_service, "_run_plan", slow_run)
+    monkeypatch.setattr(web_search_service.settings, "kmai_web_search_timeout_seconds", 0.05)
+    timeout_ctx, _ = asyncio.run(web_search_service.search_external_context("Ca sĩ Đen Vâu là ai?", dm_mode=True))
+    assert timeout_ctx == ""

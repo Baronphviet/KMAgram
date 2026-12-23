@@ -38,6 +38,8 @@ class Settings(BaseSettings):
     otp_expire_minutes: int = Field(default=10, ge=1, le=60)
     kmai_rate_limit_count: int = Field(default=10, ge=1, le=100)
     kmai_rate_limit_window_minutes: int = Field(default=10, ge=1, le=120)
+    kmai_web_search_enabled: bool = True
+    kmai_web_search_timeout_seconds: float = Field(default=4.0, ge=1.0, le=15.0)
 
     model_config = SettingsConfigDict(
         env_file=("../.env", ".env"), env_prefix="THREADS_", extra="ignore"

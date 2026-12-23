@@ -2,7 +2,7 @@ import { Play, Volume2, VolumeX } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { resolveMediaUrl } from '../utils/urls';
 
-export function FeedVideo({ src, label }: { src: string; label: string }) {
+export function FeedVideo({ src, poster, label }: { src: string; poster?: string; label: string }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [muted, setMuted] = useState(true);
   const [playing, setPlaying] = useState(false);
@@ -49,6 +49,7 @@ export function FeedVideo({ src, label }: { src: string; label: string }) {
         ref={videoRef}
         className="post-media"
         src={resolveMediaUrl(src)}
+        poster={poster}
         muted={muted}
         loop
         playsInline

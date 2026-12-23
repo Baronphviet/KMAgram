@@ -22,7 +22,7 @@ export type Post = {
 };
 export type Reply = {
   id: string; post_id: string; parent_id?: string | null; content: string; author: User;
-  likes_count?: number; liked?: boolean; kmai_triggered?: boolean;
+  likes_count?: number; liked?: boolean; kmai_triggered?: boolean; kmai_notice?: string | null;
   created_at: string; updated_at: string;
 };
 export type ProfileReply = Reply & { post: Post };

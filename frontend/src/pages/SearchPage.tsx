@@ -141,7 +141,14 @@ export function SearchPage() {
                     ) : first ? (
                       <img src={resolveMediaUrl(first.url)} alt="" loading="lazy" />
                     ) : (
-                      <span className="explore-text-snippet">{post.content}</span>
+                      <div className={`text-tile-card ${post.content.trim().length <= 60 ? 'is-short' : ''}`}>
+                        <div className="text-tile-head">@{post.author.username}</div>
+                        <p className="text-tile-body">{post.content}</p>
+                        <div className="text-tile-foot">
+                          <span>♥ {post.likes_count}</span>
+                          <span><MessageCircle size={12} /> {post.replies_count}</span>
+                        </div>
+                      </div>
                     )}
                     {isVideo && (
                       <span className="explore-tile-badge" aria-hidden="true">

@@ -1,9 +1,10 @@
-import { Ban, Grid3X3, Link as LinkIcon, MessageCircle, MoreHorizontal, Repeat2, Send, Settings, UserPlus, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Ban, Clapperboard, Copy, Grid3X3, Link as LinkIcon, MessageCircle, MoreHorizontal, Repeat2, Send, Settings, UserPlus, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../App';
 import { Avatar } from '../components/Avatar';
+import { useConfirm } from '../components/ConfirmDialog';
 import { PostCard } from '../components/PostCard';
 import { ProfileReplyCard } from '../components/ProfileReplyCard';
 import { Empty, ErrorState, Loading } from '../components/States';
@@ -28,6 +29,7 @@ export function ProfilePage() {
   const { username } = useParams();
   const navigate = useNavigate();
   const { user: me } = useAuth();
+  const confirm = useConfirm();
   const [profile, setProfile] = useState<User | null>(null);
   const [tab, setTab] = useState<ProfileTab>('threads');
   const [posts, setPosts] = useState<Post[]>([]);
@@ -45,6 +47,34 @@ export function ProfilePage() {
   const [followingBusy, setFollowingBusy] = useState(false);
   const [chatBusy, setChatBusy] = useState(false);
   const [blockBusy, setBlockBusy] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menu) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+        setMenu(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMenu(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [menu]);
+
+  useEffect(() => {
+    if (!selectedPost) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSelectedPost(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedPost]);
 
   useEffect(() => {
     if (username?.toLowerCase() === 'kmai') {
@@ -155,12 +185,18 @@ export function ProfilePage() {
   const toggleBlock = async () => {
     if (!profile || blockBusy) return;
     const blocking = !profile.is_blocked_by_me;
-    if (blocking && !window.confirm(`Chặn @${profile.username}? Hai bạn sẽ không thấy bài viết hay nhắn tin cho nhau.`)) {
-      return;
+    setMenu(false);
+    if (blocking) {
+      const ok = await confirm({
+        title: `Chặn @${profile.username}`,
+        message: 'Hai bạn sẽ không thấy bài viết hay nhắn tin cho nhau.',
+        confirmLabel: 'Chặn',
+        danger: true,
+      });
+      if (!ok) return;
     }
     setBlockBusy(true);
     setActionError('');
-    setMenu(false);
     try {
       await api(`/users/${profile.id}/block`, { method: blocking ? 'POST' : 'DELETE' });
       setProfile({
@@ -187,6 +223,7 @@ export function ProfilePage() {
   if (!profile) return <ErrorState message={error || 'Không tìm thấy người dùng'} />;
 
   const hasItems = tab === 'replies' ? replies.length > 0 : posts.length > 0;
+  const allTextOnly = tab !== 'replies' && posts.length > 0 && posts.every((p) => p.media.length === 0);
 
   return <>
     <section className="profile-head surface">
@@ -214,12 +251,12 @@ export function ProfilePage() {
                       </button>
                     )}
                   </>}
-            <div className="profile-options"><button className="secondary-btn square" aria-label="Tùy chọn trang cá nhân" aria-expanded={menu} onClick={() => setMenu(!menu)}><MoreHorizontal /></button>
+            <div className="profile-options" ref={menuRef}><button type="button" className="secondary-btn square" aria-label="Tùy chọn trang cá nhân" aria-expanded={menu} onClick={() => setMenu(!menu)}><MoreHorizontal /></button>
               {menu && <div className="dropdown">
-                <button onClick={() => { navigator.clipboard.writeText(`${window.location.origin}/${profile.username}`).then(() => setMessage('Đã sao chép liên kết trang cá nhân.')).catch(() => setActionError('Không thể sao chép liên kết.')); setMenu(false); }}>Sao chép liên kết</button>
-                {me?.id !== profile.id && <button className={profile.is_blocked_by_me ? '' : 'danger'} onClick={toggleBlock}>{profile.is_blocked_by_me ? 'Bỏ chặn người dùng' : 'Chặn người dùng'}</button>}
-                {me?.id !== profile.id && <button onClick={() => { setReporting(true); setMenu(false); }}>Báo cáo người dùng</button>}
-                {me?.role === 'admin' && me.id !== profile.id && <button onClick={() => { setModerating(true); setMenu(false); }}>Kiểm duyệt tài khoản</button>}
+                <button type="button" onClick={() => { navigator.clipboard.writeText(`${window.location.origin}/${profile.username}`).then(() => setMessage('Đã sao chép liên kết trang cá nhân.')).catch(() => setActionError('Không thể sao chép liên kết.')); setMenu(false); }}>Sao chép liên kết</button>
+                {me?.id !== profile.id && <button type="button" className={profile.is_blocked_by_me ? '' : 'danger'} onClick={toggleBlock}>{profile.is_blocked_by_me ? 'Bỏ chặn người dùng' : 'Chặn người dùng'}</button>}
+                {me?.id !== profile.id && <button type="button" onClick={() => { setReporting(true); setMenu(false); }}>Báo cáo người dùng</button>}
+                {me?.role === 'admin' && me.id !== profile.id && <button type="button" onClick={() => { setModerating(true); setMenu(false); }}>Kiểm duyệt tài khoản</button>}
               </div>}
             </div>
           </div>
@@ -265,12 +302,52 @@ export function ProfilePage() {
     ) : tab === 'replies' ? (
       <div className="profile-reply-list">{replies.map((reply) => <ProfileReplyCard key={reply.id} reply={reply} />)}</div>
     ) : (
-      <div className="profile-grid">{posts.map((post) => (
-        <button className={post.media.length ? 'profile-tile' : 'profile-tile text-tile'} key={`${tab}-${post.id}`} onClick={() => setSelectedPost(post)} aria-label={`Xem bài viết của ${post.author.username}`}>
-          {post.media[0]?.mime_type.startsWith('video/') ? <video src={resolveMediaUrl(post.media[0].url)} muted playsInline preload="metadata" /> : post.media[0] ? <img src={resolveMediaUrl(post.media[0].url)} alt="" loading="lazy" /> : <span>{post.content}</span>}
-          <i><HeartCount count={post.likes_count} /><MessageCircle /> {post.replies_count}</i>
-        </button>
-      ))}</div>
+      <div className={`profile-grid ${allTextOnly ? 'text-only-grid' : ''}`}>{posts.map((post) => {
+        const first = post.media[0];
+        const isVideo = first?.mime_type.startsWith('video/');
+        const isText = post.media.length === 0;
+        return (
+          <button
+            type="button"
+            className={isText ? 'profile-tile text-tile' : 'profile-tile'}
+            key={`${tab}-${post.id}`}
+            onClick={() => setSelectedPost(post)}
+            aria-label={`Xem bài viết của ${post.author.username}`}
+          >
+            {isVideo ? (
+              <video
+                src={resolveMediaUrl(first.url)}
+                poster={first.thumbnail_url ? resolveMediaUrl(first.thumbnail_url) : undefined}
+                muted
+                playsInline
+                preload="metadata"
+              />
+            ) : first ? (
+              <img src={resolveMediaUrl(first.url)} alt="" loading="lazy" />
+            ) : (
+              <div className={`text-tile-card ${post.content.trim().length <= 60 ? 'is-short' : ''}`}>
+                <div className="text-tile-head">@{post.author.username}</div>
+                <p className="text-tile-body">{post.content}</p>
+                <div className="text-tile-foot">
+                  <span>♥ {post.likes_count}</span>
+                  <span><MessageCircle size={12} /> {post.replies_count}</span>
+                </div>
+              </div>
+            )}
+            {isVideo && (
+              <span className="profile-tile-badge" aria-hidden="true">
+                <Clapperboard size={14} />
+              </span>
+            )}
+            {!isVideo && post.media.length > 1 && (
+              <span className="profile-tile-badge" aria-hidden="true">
+                <Copy size={13} />
+              </span>
+            )}
+            {!isText && <i><HeartCount count={post.likes_count} /><MessageCircle /> {post.replies_count}</i>}
+          </button>
+        );
+      })}</div>
     )}
     {selectedPost && <div className="post-view-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setSelectedPost(null)}>
       <div className="post-view-dialog" role="dialog" aria-modal="true" aria-label="Chi tiết bài viết"><button className="post-view-close" onClick={() => setSelectedPost(null)} aria-label="Đóng"><X /></button><PostCard initial={selectedPost} onUpdate={(updated) => { setPosts((current) => current.map((post) => post.id === updated.id ? updated : post)); setSelectedPost(updated); }} onDelete={(id) => { setPosts((current) => current.filter((item) => item.id !== id)); setSelectedPost(null); }} /></div>

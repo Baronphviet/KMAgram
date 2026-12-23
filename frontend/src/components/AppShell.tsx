@@ -2,20 +2,10 @@ import { Bookmark, Camera, Clapperboard, Heart, Home, LogOut, MessageCircle, Plu
 import { useEffect, useRef, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../App';
-import type { Post, UserSummary } from '../types';
-import { Avatar } from './Avatar';
+import type { Post } from '../types';
 import { Composer } from './Composer';
 import { api, getWsUrl } from '../api';
 import { playMessageSound, playNotificationSound } from '../utils/sound';
-
-type RealtimeToast = {
-  id: number;
-  kind?: 'notification' | 'message' | 'success';
-  title?: string;
-  message: string;
-  route: string;
-  actor?: UserSummary | null;
-};
 
 const nav = [
   ['/', Home, 'Trang chủ'], ['/shorts', Clapperboard, 'Shorts'], ['/search', Search, 'Khám phá'], ['/messages', MessageCircle, 'Tin nhắn'], ['/activity', Heart, 'Thông báo'],
@@ -29,8 +19,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [createKind, setCreateKind] = useState<'post' | 'short'>('post');
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [unreadMessages, setUnreadMessages] = useState(0);
-  const [toast, setToast] = useState<RealtimeToast | null>(null);
-  const toastTimerRef = useRef<number | null>(null);
   useEffect(() => {
     let active = true;
     const refreshNotifs = () => api<{ unread_count: number }>('/notifications?limit=1').then((result) => {
@@ -63,12 +51,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const locationRef = useRef(location.pathname);
   locationRef.current = location.pathname;
 
-  const pushToast = (next: RealtimeToast) => {
-    setToast(next);
-    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 5000);
-  };
-
   useEffect(() => {
     if (!user?.id) return;
     let closed = false;
@@ -91,14 +73,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               ? `/posts/${payload.post_id}${payload.reply_id ? `?reply=${payload.reply_id}` : ''}`
               : '/activity';
             playNotificationSound();
-            pushToast({
-              id: Date.now(),
-              kind: 'notification',
-              title: 'Thông báo mới',
-              message: payload.message || 'Bạn có thông báo mới',
-              route,
-              actor: payload.actor,
-            });
             if (window.electronAPI?.isDesktop && (document.hidden || !document.hasFocus())) {
               window.electronAPI.showNotification({
                 title: 'KMAgram',
@@ -108,6 +82,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             }
           } else if (payload.type === 'post.reply_created') {
             window.dispatchEvent(new CustomEvent('kma:reply-created', { detail: payload }));
+          } else if (payload.type === 'kmai.status') {
+            window.dispatchEvent(new CustomEvent('kma:kmai-status', { detail: payload }));
           } else if (payload.type === 'message.created' || payload.type === 'conversation.read') {
             window.dispatchEvent(new Event('kma:messages-changed'));
             if (payload.type === 'message.created' && payload.message?.sender?.id !== user.id) {
@@ -118,14 +94,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               const viewingThisConv = locationRef.current === convRoute;
               if (!viewingThisConv) {
                 playMessageSound();
-                pushToast({
-                  id: Date.now(),
-                  kind: 'message',
-                  title: sender,
-                  message: body,
-                  route: convRoute,
-                  actor: payload.message?.sender,
-                });
               }
               if (window.electronAPI?.isDesktop && (document.hidden || !document.hasFocus())) {
                 window.electronAPI.showNotification({
@@ -152,7 +120,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => {
       closed = true;
       if (retryTimer) window.clearTimeout(retryTimer);
-      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
       if (ws) ws.close();
     };
   }, [user?.id]);
@@ -174,20 +141,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (post.is_short) {
       navigate('/shorts');
       return;
-    }
-    const onFeedOrOwnProfile =
-      location.pathname === '/' ||
-      location.pathname === '/posts' ||
-      location.pathname === `/${user?.username}`;
-    if (!onFeedOrOwnProfile) {
-      pushToast({
-        id: Date.now(),
-        kind: 'success',
-        title: 'Đã đăng bài viết mới',
-        message: post.content ? post.content.slice(0, 80) : 'Nhấn để xem bài viết vừa đăng.',
-        route: `/posts/${post.id}`,
-        actor: user,
-      });
     }
   };
 
@@ -242,34 +195,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <NavLink to="/activity" aria-label="Thông báo"><Heart />{unreadNotifications > 0 && <b className="nav-badge mobile-badge">{unreadNotifications > 99 ? '99+' : unreadNotifications}</b>}</NavLink>
         <NavLink to={`/${user?.username}`} aria-label="Trang cá nhân"><UserRound /></NavLink>
       </nav>
-      {toast && (
-        <div
-          key={toast.id}
-          className={`realtime-toast prominent toast-${toast.kind || 'notification'}`}
-          role="status"
-          aria-live="polite"
-        >
-          <button
-            type="button"
-            className="realtime-toast-body"
-            onClick={() => {
-              const target = toast.route || '/activity';
-              setToast(null);
-              navigate(target);
-            }}
-          >
-            {toast.actor ? <Avatar user={toast.actor} size={36} /> : <Heart size={18} />}
-            <span className="realtime-toast-copy">
-              {toast.title && <b>{toast.title}</b>}
-              <small>{toast.message}</small>
-            </span>
-          </button>
-          <button type="button" className="icon-btn" onClick={() => setToast(null)} aria-label="Đóng thông báo">
-            <X size={16} />
-          </button>
-          <span className="realtime-toast-progress" aria-hidden="true" />
-        </div>
-      )}
       {createOpen && (
         <div className="create-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setCreateOpen(false)}>
           <section className="create-dialog" role="dialog" aria-modal="true" aria-labelledby="create-title">

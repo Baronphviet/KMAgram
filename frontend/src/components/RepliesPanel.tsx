@@ -8,6 +8,7 @@ import { useAuth } from '../App';
 import type { Page, Reply } from '../types';
 import { openKmaiChat } from '../utils/kmai';
 import { Avatar } from './Avatar';
+import { useConfirm } from './ConfirmDialog';
 import { LinkPreviewCard } from './LinkPreviewCard';
 import { MentionTextarea } from './MentionTextarea';
 import { extractFirstUrl, RichText } from './RichText';
@@ -22,6 +23,7 @@ type Props = {
 
 export function RepliesPanel({ postId, authorUsername, highlightReplyId, onCountChange }: Props) {
   const { user } = useAuth();
+  const confirm = useConfirm();
   const navigate = useNavigate();
   const [replies, setReplies] = useState<Reply[]>([]);
   const [content, setContent] = useState('');
@@ -31,6 +33,8 @@ export function RepliesPanel({ postId, authorUsername, highlightReplyId, onCount
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [kmaiWaiting, setKmaiWaiting] = useState(false);
+  const [kmaiStatusText, setKmaiStatusText] = useState('');
+  const [kmaiSlowMode, setKmaiSlowMode] = useState(false);
   const [error, setError] = useState('');
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const replyRefs = useRef<Map<string, HTMLElement>>(new Map());
@@ -64,22 +68,34 @@ export function RepliesPanel({ postId, authorUsername, highlightReplyId, onCount
       });
       if (detail.reply.author?.is_bot || detail.reply.author?.username?.toLowerCase() === 'kmai') {
         setKmaiWaiting(false);
+        setKmaiStatusText('');
+        setKmaiSlowMode(false);
         if (pollTimerRef.current) {
           window.clearInterval(pollTimerRef.current);
           pollTimerRef.current = null;
         }
       }
     };
+    const onKmaiStatus = (event: Event) => {
+      const detail = (event as CustomEvent<{ post_id?: string; stage?: string; message?: string }>).detail;
+      if (!detail || detail.post_id !== postId || !detail.message) return;
+      setKmaiWaiting(true);
+      setKmaiStatusText(detail.message);
+      setKmaiSlowMode(detail.stage === 'analyzing_image');
+    };
     window.addEventListener('kma:reply-created', onLiveReply);
+    window.addEventListener('kma:kmai-status', onKmaiStatus);
     return () => {
       window.removeEventListener('kma:reply-created', onLiveReply);
+      window.removeEventListener('kma:kmai-status', onKmaiStatus);
       if (pollTimerRef.current) window.clearInterval(pollTimerRef.current);
     };
   }, [postId, onCountChange]);
 
-  const startKmaiPollingFallback = (knownCount: number) => {
+  const startKmaiPollingFallback = (knownCount: number, isSlow = false) => {
     if (pollTimerRef.current) window.clearInterval(pollTimerRef.current);
     let ticks = 0;
+    const maxTicks = isSlow ? 75 : 15;
     pollTimerRef.current = window.setInterval(() => {
       ticks += 1;
       api<Page<Reply>>(`/posts/${postId}/replies?limit=100`)
@@ -91,6 +107,8 @@ export function RepliesPanel({ postId, authorUsername, highlightReplyId, onCount
               const gotBot = added.some((item) => item.author?.is_bot || item.author?.username === 'kmai');
               if (gotBot || data.items.length > knownCount) {
                 setKmaiWaiting(false);
+                setKmaiStatusText('');
+                setKmaiSlowMode(false);
                 if (pollTimerRef.current) {
                   window.clearInterval(pollTimerRef.current);
                   pollTimerRef.current = null;
@@ -102,8 +120,10 @@ export function RepliesPanel({ postId, authorUsername, highlightReplyId, onCount
           });
         })
         .catch(() => undefined);
-      if (ticks >= 12) {
+      if (ticks >= maxTicks) {
         setKmaiWaiting(false);
+        setKmaiStatusText('');
+        setKmaiSlowMode(false);
         if (pollTimerRef.current) {
           window.clearInterval(pollTimerRef.current);
           pollTimerRef.current = null;
@@ -129,8 +149,11 @@ export function RepliesPanel({ postId, authorUsername, highlightReplyId, onCount
       setReplyingTo(null);
       onCountChange(1);
       if (created.kmai_triggered) {
+        const isSlow = Boolean(created.kmai_notice);
         setKmaiWaiting(true);
-        startKmaiPollingFallback(nextCount);
+        setKmaiStatusText(created.kmai_notice || '');
+        setKmaiSlowMode(isSlow);
+        startKmaiPollingFallback(nextCount, isSlow);
       }
     } catch (reason) { setError((reason as Error).message); }
     finally { setBusy(false); }
@@ -150,7 +173,13 @@ export function RepliesPanel({ postId, authorUsername, highlightReplyId, onCount
   };
 
   const deleteReply = async (replyId: string) => {
-    if (!window.confirm('Xóa bình luận này?')) return;
+    const ok = await confirm({
+      title: 'Xóa bình luận',
+      message: 'Bạn có chắc muốn xóa bình luận này?',
+      confirmLabel: 'Xóa bình luận',
+      danger: true,
+    });
+    if (!ok) return;
     setBusy(true); setError('');
     try {
       const removedCount = 1 + replies.filter((r) => r.parent_id === replyId).length;
@@ -321,9 +350,9 @@ export function RepliesPanel({ postId, authorUsername, highlightReplyId, onCount
       </div>
 
       {kmaiWaiting && (
-        <div className="kmai-thinking-row" role="status">
+        <div className={`kmai-thinking-row ${kmaiSlowMode ? 'is-slow' : ''}`} role="status">
           <Sparkles size={14} className="spin-slow" />
-          <span>KMAI đang suy nghĩ và soạn phản hồi công khai...</span>
+          <span>{kmaiStatusText || 'KMAI đang suy nghĩ và soạn phản hồi công khai...'}</span>
         </div>
       )}
 

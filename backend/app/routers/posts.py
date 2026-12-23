@@ -6,7 +6,12 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
 from app.deps import get_current_user, get_optional_user, pagination
-from app.kmai_service import has_kmai_mention, process_kmai_mention_background
+from app.kmai_service import (
+    IMAGE_SLOW_NOTICE,
+    has_kmai_mention,
+    process_kmai_mention_background,
+    will_analyze_post_images,
+)
 from app.models import Follow, Media, NotificationType, Post, Reply, ReplyLike, User
 from app.schemas import Message, PostCreate, PostList, PostOut, PostUpdate, ReplyCreate, ReplyList, ReplyOut
 from app.services import (
@@ -163,6 +168,11 @@ def create_reply(
         notified_ids.add(parent_author_id)
 
     kmai_triggered = not user.is_bot and has_kmai_mention(reply.content)
+    kmai_notice = (
+        IMAGE_SLOW_NOTICE
+        if kmai_triggered and will_analyze_post_images(post, reply.content)
+        else None
+    )
     db.commit()
     db.refresh(reply)
     reply.author = user
@@ -170,7 +180,7 @@ def create_reply(
     if kmai_triggered:
         background_tasks.add_task(process_kmai_mention_background, post.id, reply.id, user.id)
 
-    return reply_out(db, reply, user, kmai_triggered=kmai_triggered)
+    return reply_out(db, reply, user, kmai_triggered=kmai_triggered, kmai_notice=kmai_notice)
 
 
 @router.get("/{post_id}/replies", response_model=ReplyList)

@@ -3,6 +3,7 @@ import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { api, clearSession } from './api';
 import type { User } from './types';
 import { AppShell } from './components/AppShell';
+import { ConfirmProvider } from './components/ConfirmDialog';
 import { MaintenanceScreen } from './components/MaintenanceScreen';
 import { UpdateBanner } from './components/UpdateBanner';
 import { AuthPage } from './pages/AuthPage';
@@ -111,31 +112,33 @@ export default function App() {
   }
   return (
     <AuthContext.Provider value={{ user, setUser, logout }}>
-      {isDesktopApp() && <UpdateBanner />}
-      <Routes>
-        <Route path="/auth" element={user ? <Navigate to="/" replace /> : <AuthPage />} />
-        <Route path="/forgot-password" element={user ? <Navigate to="/" replace /> : <AuthPage initialMode="forgot" />} />
-        <Route path="/reset-password" element={user ? <Navigate to="/" replace /> : <AuthPage initialMode="reset" />} />
-        <Route path="/download" element={<DownloadPage />} />
-        <Route element={<Protected />}>
-          <Route path="/" element={<FeedPage mode="home" />} />
-          <Route path="/following" element={<FeedPage mode="following" />} />
-          <Route path="/posts" element={<FeedPage mode="all" />} />
-          <Route path="/posts/:postId" element={<PostPage />} />
-          <Route path="/saved" element={<FeedPage mode="saved" />} />
-          <Route path="/shorts" element={<ShortsPage />} />
-          <Route path="/search" element={<SearchPage />} />
-          <Route path="/tags/:tag" element={<TagPage />} />
-          <Route path="/messages" element={<MessagesPage />} />
-          <Route path="/messages/:conversationId" element={<MessagesPage />} />
-          <Route path="/activity" element={<ActivityPage />} />
-          <Route path="/edit-profile" element={<EditProfilePage />} />
-          <Route path="/settings" element={<SettingsPage />} />
-          <Route path="/moderation" element={<AdminPage />} />
-          <Route path="/:username" element={<ProfilePage />} />
-        </Route>
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      <ConfirmProvider>
+        {isDesktopApp() && <UpdateBanner />}
+        <Routes>
+          <Route path="/auth" element={user ? <Navigate to="/" replace /> : <AuthPage />} />
+          <Route path="/forgot-password" element={user ? <Navigate to="/" replace /> : <AuthPage initialMode="forgot" />} />
+          <Route path="/reset-password" element={user ? <Navigate to="/" replace /> : <AuthPage initialMode="reset" />} />
+          <Route path="/download" element={<DownloadPage />} />
+          <Route element={<Protected />}>
+            <Route path="/" element={<FeedPage mode="home" />} />
+            <Route path="/following" element={<FeedPage mode="following" />} />
+            <Route path="/posts" element={<FeedPage mode="all" />} />
+            <Route path="/posts/:postId" element={<PostPage />} />
+            <Route path="/saved" element={<FeedPage mode="saved" />} />
+            <Route path="/shorts" element={<ShortsPage />} />
+            <Route path="/search" element={<SearchPage />} />
+            <Route path="/tags/:tag" element={<TagPage />} />
+            <Route path="/messages" element={<MessagesPage />} />
+            <Route path="/messages/:conversationId" element={<MessagesPage />} />
+            <Route path="/activity" element={<ActivityPage />} />
+            <Route path="/edit-profile" element={<EditProfilePage />} />
+            <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/moderation" element={<AdminPage />} />
+            <Route path="/:username" element={<ProfilePage />} />
+          </Route>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </ConfirmProvider>
     </AuthContext.Provider>
   );
 }

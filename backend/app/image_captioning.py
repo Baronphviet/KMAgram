@@ -55,12 +55,17 @@ def suggest_image_caption(storage_path: str, task: str = "<CAPTION>") -> str:
     try:
         with Image.open(path) as source:
             image = source.convert("RGB")
+            image.thumbnail((768, 768))
     except (OSError, UnidentifiedImageError) as exc:
         raise CaptionGenerationError("The stored media is not a valid image") from exc
 
     try:
         with _inference_lock:
-            output = get_caption_pipeline()(images=image, text=task)
+            output = get_caption_pipeline()(
+                images=image,
+                text=task,
+                generate_kwargs={"max_new_tokens": 80, "num_beams": 1, "do_sample": False},
+            )
     except CaptionModelUnavailableError:
         raise
     except Exception as exc:
