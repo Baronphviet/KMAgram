@@ -19,7 +19,7 @@ from app.email_service import (
     send_registration_otp,
 )
 from app.kmai_service import KMAI_USERNAME
-from app.models import EmailVerificationCode, PasswordResetToken, RefreshToken, User, UserStatus
+from app.models import EmailVerificationCode, RefreshToken, User, UserStatus
 from app.schemas import (
     ChangeEmailConfirmRequest,
     ChangeEmailOTPRequest,
@@ -34,7 +34,7 @@ from app.schemas import (
     UserCreate,
     UserMe,
 )
-from app.security import decode_token, hash_password, hash_reset_token, verify_password
+from app.security import decode_token, hash_password, verify_password
 from app.services import token_pair, user_public
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
@@ -341,35 +341,20 @@ def forgot_password(data: ForgotPasswordRequest, db: Session = Depends(get_db)):
 @router.post("/reset-password", response_model=Message)
 def reset_password(data: ResetPasswordRequest, db: Session = Depends(get_db)):
     now = datetime.now(UTC)
-    if data.email and data.verification_code:
-        email = data.email.strip().lower()
-        user = db.scalar(select(User).where(func.lower(User.email) == email))
-        if not user or user.is_bot:
-            raise HTTPException(status_code=400, detail="Không tìm thấy tài khoản hợp lệ với email này.")
-        if user.status == UserStatus.BANNED:
-            raise HTTPException(status_code=403, detail="Tài khoản này đang bị khóa, không thể đặt lại mật khẩu.")
-        verify_and_consume_otp(
-            db,
-            user.email,
-            "forgot_password",
-            data.verification_code,
-            user_id=user.id,
-        )
-        user.password_hash = hash_password(data.new_password)
-        db.query(RefreshToken).filter(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None)).update(
-            {"revoked_at": now}
-        )
-        db.commit()
-        return Message(message="Đã đặt lại mật khẩu thành công.")
-
-    record = db.scalar(
-        select(PasswordResetToken).where(PasswordResetToken.token_hash == hash_reset_token(data.token or ""))
+    email = data.email.strip().lower()
+    user = db.scalar(select(User).where(func.lower(User.email) == email))
+    if not user or user.is_bot:
+        raise HTTPException(status_code=400, detail="Không tìm thấy tài khoản hợp lệ với email này.")
+    if user.status == UserStatus.BANNED:
+        raise HTTPException(status_code=403, detail="Tài khoản này đang bị khóa, không thể đặt lại mật khẩu.")
+    verify_and_consume_otp(
+        db,
+        user.email,
+        "forgot_password",
+        data.verification_code,
+        user_id=user.id,
     )
-    if not record or record.used_at or utc_aware(record.expires_at) < now:
-        raise HTTPException(status_code=400, detail="Mã xác nhận đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.")
-    user = db.get(User, record.user_id)
     user.password_hash = hash_password(data.new_password)
-    record.used_at = now
     db.query(RefreshToken).filter(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None)).update(
         {"revoked_at": now}
     )

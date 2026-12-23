@@ -12,6 +12,11 @@
   <img alt="NVIDIA NIM" src="https://img.shields.io/badge/AI-NVIDIA%20NIM%20%2B%20Vision-76B900?style=flat-square&logo=nvidia&logoColor=white" />
 </p>
 
+<p align="center">
+  <b>Live Demo (Web / PWA):</b> <a href="https://kmagram.tail72efea.ts.net">https://kmagram.tail72efea.ts.net</a> &nbsp;·&nbsp;
+  <b>Tải App Desktop (Linux / Windows):</b> <a href="https://github.com/Baronphviet/KMAgram/releases">GitHub Releases</a>
+</p>
+
 <img src="docs/screenshots/kmai-chatbot.png" width="860" alt="KMAgram — Giao diện Tin nhắn & Chatbot AI KMAI" />
 
 </div>
@@ -170,24 +175,35 @@ KMAgram/
 ├── docs/
 │   └── screenshots/             # Hình ảnh demo dùng trong README
 ├── design-system/kmagram/       # Design tokens (MASTER.md)
+├── tailscale/
+│   └── serve.json               # Cấu hình Tailscale Funnel HTTPS -> http://web:80
 ├── .github/workflows/           # release.yml (CI build artifacts & release theo tag v*)
-├── docker-compose.yml           # db + api + web (gateway) + tunnel (tùy chọn)
+├── docker-compose.yml           # db + api + web (gateway) + tailscale (domain cứng miễn phí)
 ├── .env.example                 # Mẫu biến môi trường (không chứa secret thật)
 └── Makefile
 ```
 
 ---
 
-## Chạy nhanh bằng Docker Compose (Cổng thống nhất)
+## Chạy Demo nhanh nhất (Zero-Config)
 
+### Cách 1: Trải nghiệm ngay không cần cài đặt Server
+- **Web / Mobile PWA:** Mở trực tiếp **[https://kmagram.tail72efea.ts.net](https://kmagram.tail72efea.ts.net)** *(hoạt động khi máy chủ demo đang bật)*.
+- **Desktop App (Linux & Windows):** Tải bản dựng mới nhất tại **[GitHub Releases](https://github.com/Baronphviet/KMAgram/releases)** — đã **gắn sẵn API domain cứng**, mở lên là dùng ngay, không cần nhập URL thủ công:
+  - **Linux (x86_64):** `chmod +x KMAgram-*.AppImage && ./KMAgram-*.AppImage`
+  - **Windows (Portable):** Mở thẳng `KMAgram-*-win-x64-portable.exe` (không cần cài đặt)
+  - **Windows (Setup):** Cài đặt bằng `KMAgram-*-win-x64-setup.exe`
+
+### Cách 2: Tự chạy toàn bộ hệ thống bằng Docker Compose
 ```bash
 cp .env.example .env
-# Điền THREADS_NVIDIA_API_KEY và THREADS_SMTP_* trong .env (tùy chọn khi test dev)
+# Điền THREADS_NVIDIA_API_KEY, THREADS_SMTP_* và TS_AUTHKEY (tùy chọn Tailscale Funnel) trong .env
 docker compose up -d --build
 ```
 
 - **Web / PWA (Local):** `http://localhost:5173`
 - **Cùng mạng LAN:** `http://<IP-LAN-của-máy>:5173` (mở port `5173` trên tường lửa nếu cần)
+- **Public HTTPS cố định (Tailscale Funnel):** tự động chạy cùng `docker compose up -d` khi đã cấu hình `TS_AUTHKEY` & `tailscale/serve.json`
 - **Kiểm tra sức khỏe qua gateway:** `http://localhost:5173/health`
 - **Swagger API:** `http://localhost:8000/docs`
 
@@ -287,8 +303,8 @@ Xem đầy đủ tại [`.env.example`](.env.example). Các nhóm chính:
 ## Kiểm thử & Chất lượng mã nguồn
 
 ```bash
-# Chạy toàn bộ test tính năng backend (trong container api)
-docker exec ptpmud-api-1 pytest -v tests/test_new_features.py
+# Kiểm tra toàn bộ test backend (trong container api)
+docker exec ptpmud-api-1 pytest -v
 
 # Kiểm tra lint backend
 docker exec ptpmud-api-1 ruff check --ignore E501 app/ tests/

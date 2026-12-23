@@ -9,6 +9,16 @@ RELEASE_DIR="$DESKTOP_DIR/release"
 BUILD_LINUX=1
 BUILD_WIN=1
 API_URL=""
+PUBLIC_WEB_URL=""
+
+# Tự đọc KMAGRAM_PUBLIC_URL từ ../.env nếu có (không cần gắn API tay cho Desktop)
+if [[ -f "$ROOT_DIR/.env" ]]; then
+  ENV_PUBLIC_URL="$(grep -E '^KMAGRAM_PUBLIC_URL=' "$ROOT_DIR/.env" | tail -n 1 | cut -d'=' -f2- | tr -d '"' | tr -d "'" | xargs || true)"
+  if [[ -n "$ENV_PUBLIC_URL" ]]; then
+    PUBLIC_WEB_URL="${ENV_PUBLIC_URL%/}"
+    API_URL="${PUBLIC_WEB_URL}/api/v1"
+  fi
+fi
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -26,6 +36,7 @@ while [[ $# -gt 0 ]]; do
         echo "Lỗi: --api-url cần một giá trị URL." >&2
         exit 1
       fi
+      PUBLIC_WEB_URL="${API_URL%/api/v1}"
       shift 2
       ;;
     *)
@@ -39,7 +50,8 @@ done
 echo "==> [1/4] Build frontend/dist (dùng chung cho cả Linux & Windows)..."
 if [[ -n "$API_URL" ]]; then
   echo "    VITE_API_URL=$API_URL"
-  (cd "$ROOT_DIR/frontend" && npx tsc --noEmit && VITE_API_URL="$API_URL" npm run build)
+  echo "    VITE_PUBLIC_WEB_URL=$PUBLIC_WEB_URL"
+  (cd "$ROOT_DIR/frontend" && npx tsc --noEmit && VITE_API_URL="$API_URL" VITE_PUBLIC_WEB_URL="$PUBLIC_WEB_URL" npm run build)
 else
   (cd "$ROOT_DIR/frontend" && npx tsc --noEmit && npm run build)
 fi

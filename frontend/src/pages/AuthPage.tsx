@@ -1,6 +1,6 @@
 import { ArrowRight, Download, Eye, EyeOff, LoaderCircle, MailCheck, Server } from 'lucide-react';
 import { FormEvent, useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { api, getApiUrl, saveSession, setApiUrl } from '../api';
 import { useAuth } from '../App';
 import { Dialog } from '../components/Dialog';
@@ -11,9 +11,7 @@ type TokenPair = { access_token: string; refresh_token: string; user: User };
 type AuthMode = 'login' | 'register' | 'forgot' | 'reset';
 
 export function AuthPage({ initialMode = 'login' }: { initialMode?: AuthMode }) {
-  const [params] = useSearchParams();
-  const [mode, setMode] = useState<AuthMode>(params.has('token') ? 'reset' : initialMode);
-  const [resetToken, setResetToken] = useState(params.get('token') || '');
+  const [mode, setMode] = useState<AuthMode>(initialMode);
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotCode, setForgotCode] = useState('');
   const [message, setMessage] = useState('');
@@ -124,14 +122,13 @@ export function AuthPage({ initialMode = 'login' }: { initialMode?: AuthMode }) 
 
       if (mode === 'forgot') {
         const emailVal = forgotEmail.trim() || String(values.email || '').trim();
-        const data = await api<{ message: string; dev_code?: string; reset_token?: string }>('/auth/forgot-password', {
+        const data = await api<{ message: string; dev_code?: string }>('/auth/forgot-password', {
           method: 'POST',
           body: JSON.stringify({ email: emailVal }),
           auth: false,
         });
         setForgotEmail(emailVal);
         setForgotCode('');
-        setResetToken('');
         setMode('reset');
         setMessage(
           data.message ||
@@ -139,9 +136,6 @@ export function AuthPage({ initialMode = 'login' }: { initialMode?: AuthMode }) 
         );
         if (data.dev_code) {
           setDevCodeHint(data.dev_code);
-        } else if (data.reset_token) {
-          setResetToken(data.reset_token);
-          setDevCodeHint(data.reset_token);
         }
         return;
       }
@@ -150,24 +144,18 @@ export function AuthPage({ initialMode = 'login' }: { initialMode?: AuthMode }) 
         if (values.password !== values.confirm_password) {
           throw new Error('Mật khẩu xác nhận chưa khớp.');
         }
-        const usingLegacyToken = Boolean(resetToken.trim() && !forgotCode.trim());
-        if (!usingLegacyToken && forgotCode.trim().length !== 6) {
+        if (forgotCode.trim().length !== 6) {
           throw new Error('Vui lòng nhập đủ mã xác thực 6 chữ số đã gửi tới email của bạn.');
         }
         await api('/auth/reset-password', {
           method: 'POST',
-          body: JSON.stringify(
-            usingLegacyToken
-              ? { token: resetToken.trim(), new_password: values.password }
-              : {
-                  email: forgotEmail.trim(),
-                  verification_code: forgotCode.trim(),
-                  new_password: values.password,
-                },
-          ),
+          body: JSON.stringify({
+            email: forgotEmail.trim(),
+            verification_code: forgotCode.trim(),
+            new_password: values.password,
+          }),
           auth: false,
         });
-        setResetToken('');
         setForgotCode('');
         setDevCodeHint('');
         setMode('login');
@@ -399,7 +387,7 @@ export function AuthPage({ initialMode = 'login' }: { initialMode?: AuthMode }) 
 
             {mode === 'reset' && (
               <>
-                {forgotEmail && !resetToken && (
+                {forgotEmail && (
                   <div className="otp-info-box">
                     <MailCheck size={18} />
                     <span>
@@ -407,48 +395,33 @@ export function AuthPage({ initialMode = 'login' }: { initialMode?: AuthMode }) 
                     </span>
                   </div>
                 )}
-                {resetToken && !forgotEmail ? (
-                  <label>
-                    Mã xác nhận từ email
-                    <input
-                      value={resetToken}
-                      onChange={(event) => setResetToken(event.target.value)}
-                      required
-                      autoComplete="off"
-                      placeholder="Dán mã xác nhận từ liên kết email"
-                    />
-                  </label>
-                ) : (
-                  <>
-                    <label>
-                      Email đăng ký
-                      <input
-                        name="email"
-                        type="email"
-                        required
-                        autoComplete="email"
-                        value={forgotEmail}
-                        onChange={(event) => setForgotEmail(event.target.value)}
-                        placeholder="Nhập email đã đăng ký tài khoản"
-                      />
-                    </label>
-                    <label>
-                      Mã xác thực email (6 chữ số)
-                      <input
-                        name="verification_code"
-                        inputMode="numeric"
-                        pattern="\d{6}"
-                        maxLength={6}
-                        required
-                        autoFocus={Boolean(forgotEmail)}
-                        value={forgotCode}
-                        onChange={(event) => setForgotCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
-                        placeholder="Nhập mã 6 chữ số"
-                        className="otp-input"
-                      />
-                    </label>
-                  </>
-                )}
+                <label>
+                  Email đăng ký
+                  <input
+                    name="email"
+                    type="email"
+                    required
+                    autoComplete="email"
+                    value={forgotEmail}
+                    onChange={(event) => setForgotEmail(event.target.value)}
+                    placeholder="Nhập email đã đăng ký tài khoản"
+                  />
+                </label>
+                <label>
+                  Mã xác thực email (6 chữ số)
+                  <input
+                    name="verification_code"
+                    inputMode="numeric"
+                    pattern="\d{6}"
+                    maxLength={6}
+                    required
+                    autoFocus={Boolean(forgotEmail)}
+                    value={forgotCode}
+                    onChange={(event) => setForgotCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="Nhập mã 6 chữ số"
+                    className="otp-input"
+                  />
+                </label>
                 {devCodeHint && <p className="dev-hint">Mã test (debug): <b>{devCodeHint}</b></p>}
                 <label>
                   Mật khẩu mới

@@ -21,14 +21,7 @@ class Settings(BaseSettings):
     upload_dir: str = "uploads"
     media_base_url: str = "http://localhost:8000/uploads"
     max_upload_mb: int = 50
-    image_model_path: str = str(PROJECT_ROOT / "best_model.pth")
-    ai_generated_threshold: float = Field(default=0.5, ge=0, le=1)
-    image_model_device: str = "cpu"
-    api_key_encryption_secret: SecretStr | None = None
-    gemini_model: str = "gemini-2.5-flash"
     florence_model: str = "florence-community/Florence-2-large"
-    ai_max_context_replies: int = Field(default=100, ge=1, le=500)
-    ai_max_context_chars: int = Field(default=30000, ge=1000, le=100000)
     nvidia_api_key: SecretStr | None = None
     nvidia_base_url: str = "https://integrate.api.nvidia.com/v1"
     nvidia_model: str = "qwen/qwen4-35b-a3b"
