@@ -58,23 +58,6 @@ services:
     depends_on:
       - web
 
-  tunnel:
-    image: cloudflare/cloudflared:latest
-    profiles: ["tunnel"]
-    restart: unless-stopped
-    environment:
-      CLOUDFLARE_TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - |
-        if [ -n "$$CLOUDFLARE_TUNNEL_TOKEN" ]; then
-          exec cloudflared tunnel --no-autoupdate run --token "$$CLOUDFLARE_TUNNEL_TOKEN"
-        else
-          exec cloudflared tunnel --no-autoupdate --url http://web:80
-        fi
-    depends_on:
-      - web
-
 volumes:
   postgres_data:
   huggingface_cache:

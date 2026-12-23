@@ -56,7 +56,7 @@
 
 ## Kiến trúc hệ thống
 
-Toàn bộ Web, Desktop Linux, Desktop Windows và Mobile PWA kết nối vào **một cổng duy nhất** qua Nginx Reverse Proxy (`:5173` hoặc Cloudflare Tunnel `https://*.trycloudflare.com`):
+Toàn bộ Web, Desktop Linux, Desktop Windows và Mobile PWA kết nối vào **một cổng duy nhất** qua Nginx Reverse Proxy (`:5173` hoặc Tailscale Funnel `https://kmagram.tail72efea.ts.net`):
 
 ```mermaid
 flowchart LR
@@ -142,7 +142,7 @@ flowchart LR
 | **Email** | SMTP (`STARTTLS`/`SSL`) HTML tiếng Việt + console fallback khi dev |
 | **Frontend** | React 19, TypeScript, Vite, React Router, `date-fns`, Lucide Icons, Web Audio API |
 | **Desktop & Mobile** | Electron 35 (Linux `.AppImage`, Windows `.exe` NSIS/Portable), PWA (`sw.js`, manifest) |
-| **Hạ tầng & CI/CD** | Docker Compose, Nginx, Cloudflare Tunnel, GitHub Actions (`release.yml`) |
+| **Hạ tầng & CI/CD** | Docker Compose, Nginx, Tailscale Funnel, GitHub Actions (`release.yml`) |
 
 ---
 
@@ -250,16 +250,11 @@ File build xuất ra tại `desktop/release/` (tự dọn bản cũ và in kèm 
 
 ## Cài đặt PWA trên điện thoại & Public HTTPS
 
-1. Khởi động kèm profile `tunnel` (không cần domain riêng):
-   ```bash
-   docker compose --profile tunnel up -d
-   docker compose logs tunnel | grep trycloudflare.com
-   ```
-   *(Khi đã có domain riêng, điền `CLOUDFLARE_TUNNEL_TOKEN` vào `.env` để dùng URL cố định.)*
-2. Dùng **cùng 1 URL `https://*.trycloudflare.com`** đó cho cả:
+1. Cấu hình `TS_AUTHKEY` & `TS_HOSTNAME=kmagram` trong `.env` rồi chạy `docker compose up -d` để bật **Tailscale Funnel** tự động.
+2. Dùng **cùng 1 URL cố định `https://kmagram.tail72efea.ts.net`** cho cả:
    - **Web / iPhone Safari** → *Chia sẻ* → *Thêm vào Màn hình chính*
    - **Android Chrome** → menu `⋮` → *Cài đặt ứng dụng*
-   - **Desktop Linux / Windows** → *Cấu hình máy chủ kết nối* (dán thẳng URL, app tự chuẩn hóa `/api/v1`)
+   - **Desktop Linux / Windows** → tự động gắn sẵn domain khi build (bấm 5 lần nhãn phiên bản hoặc `Ctrl+Shift+S` nếu muốn đổi sang server dev khác)
 
 ---
 
@@ -289,7 +284,7 @@ Xem đầy đủ tại [`.env.example`](.env.example). Các nhóm chính:
 - **Media:** `THREADS_MEDIA_BASE_URL=/uploads`, `THREADS_MAX_UPLOAD_MB=50`.
 - **AI NVIDIA NIM:** `THREADS_NVIDIA_API_KEY`, `THREADS_NVIDIA_MODEL`, `THREADS_NVIDIA_FALLBACK_MODELS`, `THREADS_NVIDIA_VISION_MODELS`, `THREADS_NVIDIA_TIMEOUT_SECONDS`.
 - **SMTP Email:** `THREADS_SMTP_HOST`, `THREADS_SMTP_PORT`, `THREADS_SMTP_USER`, `THREADS_SMTP_PASSWORD`, `THREADS_SMTP_FROM`, `THREADS_SMTP_USE_TLS`.
-- **Tunnel (tùy chọn):** `CLOUDFLARE_TUNNEL_TOKEN`.
+- **Tailscale Funnel (domain cứng miễn phí):** `TS_AUTHKEY`, `TS_HOSTNAME`, `KMAGRAM_PUBLIC_URL`.
 
 ---
 
