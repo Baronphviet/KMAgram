@@ -143,7 +143,7 @@ def user_reposts(
         select(func.count())
         .select_from(Repost)
         .join(Post)
-        .where(Repost.user_id == target.id, ~Post.is_blocked)
+        .where(Repost.user_id == target.id, ~Post.is_blocked, Post.deleted_at.is_(None))
     ) or 0
     stmt = (
         post_query(user)

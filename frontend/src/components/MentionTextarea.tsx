@@ -188,19 +188,23 @@ export function MentionTextarea({
     }
   };
 
+  const usePlainMode = value.length > 5000;
+
   return (
     <div className="mention-field-wrap" ref={wrapRef}>
-      <div className="mention-editor-stack">
-        <div
-          ref={backdropRef}
-          className={`mention-backdrop ${className || ''}`}
-          aria-hidden="true"
-        >
-          {renderBackdrop(value)}
-        </div>
+      <div className={`mention-editor-stack ${usePlainMode ? 'plain-mode' : ''}`}>
+        {!usePlainMode && (
+          <div
+            ref={backdropRef}
+            className={`mention-backdrop ${className || ''}`}
+            aria-hidden="true"
+          >
+            {renderBackdrop(value)}
+          </div>
+        )}
         <textarea
           ref={ref}
-          className={`mention-input-overlay ${className || ''}`}
+          className={`mention-input-overlay ${usePlainMode ? 'plain-mode' : ''} ${className || ''}`}
           value={value}
           onChange={handleChange}
           onScroll={syncScroll}

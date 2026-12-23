@@ -19,18 +19,30 @@ export function ProfileReplyCard({ reply }: { reply: ProfileReply }) {
 
   return (
     <article className="profile-reply surface">
-      <div className="profile-reply-parent">
-        <Link to={`/${reply.post.author.username}`}>
-          <Avatar user={reply.post.author} size={34} />
-        </Link>
-        <div>
+      {reply.post.is_deleted ? (
+        <div className="profile-reply-parent is-deleted">
           <div className="profile-reply-meta">
-            <Link to={`/${reply.post.author.username}`}>@{reply.post.author.username}<UserBadges user={reply.post.author} compact /></Link>
-            <span>{postAge}</span>
+            <Link to={`/posts/${reply.post.id}`}>
+              {reply.post.deleted_reason === 'moderator'
+                ? 'Bài viết gốc đã bị quản trị viên gỡ bỏ'
+                : 'Bài viết gốc đã bị tác giả xóa'}
+            </Link>
           </div>
-          <p><RichText text={reply.post.content} /></p>
         </div>
-      </div>
+      ) : (
+        <div className="profile-reply-parent">
+          <Link to={`/${reply.post.author.username}`}>
+            <Avatar user={reply.post.author} size={34} />
+          </Link>
+          <div>
+            <div className="profile-reply-meta">
+              <Link to={`/${reply.post.author.username}`}>@{reply.post.author.username}<UserBadges user={reply.post.author} compact /></Link>
+              <span>{postAge}</span>
+            </div>
+            <p className="profile-reply-parent-text"><RichText text={reply.post.content} /></p>
+          </div>
+        </div>
+      )}
       <div className="profile-reply-answer">
         <div className="profile-reply-connector"><CornerDownRight /></div>
         <Link to={`/${reply.author.username}`}>

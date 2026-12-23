@@ -25,7 +25,7 @@ export function isDesktopApp(): boolean {
 export function getPlatformVersionLabel(platform?: string, version?: string): string {
   const raw = (platform || (typeof window !== 'undefined' ? window.electronAPI?.platform : '') || '').toLowerCase();
   const osLabel = raw.includes('win') ? 'windows' : raw.includes('darwin') || raw.includes('mac') ? 'macos' : 'linux';
-  const ver = (version || '1.0.1').replace(/^v/i, '');
+  const ver = (version || '1.1.0').replace(/^v/i, '');
   return `${osLabel}-v${ver}`;
 }
 

@@ -25,7 +25,7 @@ from app.models import (
     UserRole,
     UserStatus,
 )
-from app.realtime import manager
+from app.realtime import broadcast_post_event_sync, manager
 from app.schemas import (
     AdminRoleUpdate,
     AdminUserAction,
@@ -40,7 +40,7 @@ from app.schemas import (
     ReportSettingsUpdate,
     UserPublic,
 )
-from app.services import notify, user_public, user_summary
+from app.services import notify, soft_delete_or_hard_delete_post, user_public, user_summary
 
 logger = logging.getLogger(__name__)
 
@@ -482,7 +482,7 @@ async def moderate_report(
 @admin_router.delete("/posts/{post_id}", response_model=Message)
 def admin_delete_post(post_id: uuid.UUID, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     post = db.get(Post, post_id)
-    if not post:
+    if not post or post.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Post not found")
     db.add(
         Notification(
@@ -493,8 +493,18 @@ def admin_delete_post(post_id: uuid.UUID, admin: User = Depends(require_admin), 
             message="Bài viết của bạn đã bị quản trị viên xóa",
         )
     )
-    db.delete(post)
+    is_tombstone = soft_delete_or_hard_delete_post(db, post, admin.id, "moderator")
     db.commit()
+    broadcast_post_event_sync(
+        post_id,
+        {
+            "type": "post.deleted",
+            "post_id": str(post_id),
+            "deleted_by": "moderator",
+            "is_tombstone": is_tombstone,
+            "message": "Bài viết này đã bị quản trị viên gỡ bỏ.",
+        },
+    )
     return Message(message="Post deleted by moderator")
 
 
@@ -514,6 +524,14 @@ def block_post(post_id: uuid.UUID, admin: User = Depends(require_admin), db: Ses
         )
     )
     db.commit()
+    broadcast_post_event_sync(
+        post_id,
+        {
+            "type": "post.blocked",
+            "post_id": str(post_id),
+            "message": "Bài viết này vừa bị quản trị viên tạm ẩn.",
+        },
+    )
     return Message(message="Post blocked")
 
 
@@ -533,6 +551,13 @@ def unblock_post(post_id: uuid.UUID, admin: User = Depends(require_admin), db: S
         )
     )
     db.commit()
+    broadcast_post_event_sync(
+        post_id,
+        {
+            "type": "post.unblocked",
+            "post_id": str(post_id),
+        },
+    )
     return Message(message="Post unblocked")
 
 

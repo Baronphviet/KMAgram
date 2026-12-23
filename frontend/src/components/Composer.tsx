@@ -6,6 +6,7 @@ import type { Media, Post } from '../types';
 import { resolveMediaUrl } from '../utils/urls';
 import { Avatar } from './Avatar';
 import { MentionTextarea } from './MentionTextarea';
+import { countWords, MAX_POST_CHARS, MAX_POST_WORDS } from '../utils/text';
 
 const MAX_MEDIA = 10;
 const MAX_SHORT_SECONDS = 60;
@@ -86,9 +87,16 @@ export function Composer({ onCreated, variant = 'post' }: { onCreated: (post: Po
     }
   };
 
+  const wordCount = countWords(content);
+  const overWordLimit = wordCount > MAX_POST_WORDS;
+
   const submit = async () => {
     if (isShort && media.length !== 1) {
       setError('Hãy chọn một video trước khi đăng short.');
+      return;
+    }
+    if (overWordLimit) {
+      setError(`Bài viết không được vượt quá ${MAX_POST_WORDS.toLocaleString('vi-VN')} từ (hiện tại: ${wordCount.toLocaleString('vi-VN')} từ).`);
       return;
     }
     if (!content.trim() && !media.length) return;
@@ -114,12 +122,13 @@ export function Composer({ onCreated, variant = 'post' }: { onCreated: (post: Po
         {isShort && <p className="short-upload-hint"><Video /> Chọn video dọc, tối đa 60 giây</p>}
         <MentionTextarea
           value={content}
-          onChange={(next) => setContent(next.slice(0, 500))}
-          placeholder={isShort ? 'Viết chú thích cho short... (gõ @ để nhắc bạn bè)' : 'Bạn đang nghĩ gì? (gõ @ để nhắc bạn bè)'}
-          rows={3}
-          maxLength={500}
+          onChange={(next) => setContent(next)}
+          placeholder={isShort ? 'Viết chú thích cho short... (gõ @ để nhắc bạn bè)' : 'Bạn đang nghĩ gì? (tối đa 9.999 từ, gõ @ để nhắc bạn bè)'}
+          rows={4}
+          maxLength={MAX_POST_CHARS}
           disabled={busy}
           includeAi={false}
+          className="composer-textarea"
         />
         {media.length > 0 && (
           <div className={`media-preview-grid ${media.length === 1 ? 'single' : ''}`}>
@@ -137,8 +146,10 @@ export function Composer({ onCreated, variant = 'post' }: { onCreated: (post: Po
         <div className="composer-actions">
           <button type="button" className="icon-btn accent" disabled={busy || media.length >= maxMedia} onClick={() => fileRef.current?.click()} aria-label={isShort ? 'Thêm short video' : 'Thêm ảnh hoặc video'}>{isShort ? <Video size={20} /> : <ImagePlus size={20} />}</button>
           <input ref={fileRef} type="file" accept={isShort ? 'video/*' : 'image/*,video/*'} multiple={!isShort} hidden onChange={(event) => upload(event.target.files)} />
-          <span className={content.length > 450 ? 'counter warn' : 'counter'}>{500 - content.length}</span>
-          <button type="button" className="primary-btn" disabled={busy || (isShort ? media.length !== 1 : (!content.trim() && !media.length))} onClick={submit}>
+          <span className={overWordLimit ? 'counter over' : wordCount >= 9000 ? 'counter warn' : 'counter'}>
+            {wordCount.toLocaleString('vi-VN')} / {MAX_POST_WORDS.toLocaleString('vi-VN')} từ
+          </span>
+          <button type="button" className="primary-btn" disabled={busy || overWordLimit || (isShort ? media.length !== 1 : (!content.trim() && !media.length))} onClick={submit}>
             {busy ? <LoaderCircle className="spin" size={17} /> : <Send size={17} />} {isShort ? 'Đăng short' : 'Đăng'}
           </button>
         </div>

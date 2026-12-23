@@ -83,7 +83,11 @@ class User(TimestampMixin, Base):
     )
     google_api_key_encrypted: Mapped[str | None] = mapped_column(Text)
 
-    posts: Mapped[list["Post"]] = relationship(back_populates="author", cascade="all, delete-orphan")
+    posts: Mapped[list["Post"]] = relationship(
+        back_populates="author",
+        cascade="all, delete-orphan",
+        foreign_keys="Post.author_id",
+    )
 
 
 class RefreshToken(Base):
@@ -128,13 +132,18 @@ class Post(TimestampMixin, Base):
 
     id: Mapped[uuid.UUID] = uuid_pk()
     author_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    content: Mapped[str] = mapped_column(String(500), default="")
+    content: Mapped[str] = mapped_column(Text, default="")
     is_blocked: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     is_short: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="false", index=True
     )
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    deleted_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    deleted_reason: Mapped[str | None] = mapped_column(String(32))
 
-    author: Mapped[User] = relationship(back_populates="posts")
+    author: Mapped[User] = relationship(back_populates="posts", foreign_keys=[author_id])
     media: Mapped[list["Media"]] = relationship(
         back_populates="post",
         cascade="all, delete-orphan",
@@ -273,6 +282,17 @@ class Story(Base):
     media_url: Mapped[str] = mapped_column(String(500))
     mime_type: Mapped[str] = mapped_column(String(100))
     caption: Mapped[str | None] = mapped_column(String(300))
+    music_track_id: Mapped[str | None] = mapped_column(String(64))
+    music_title: Mapped[str | None] = mapped_column(String(160))
+    music_artist: Mapped[str | None] = mapped_column(String(160))
+    music_artwork_url: Mapped[str | None] = mapped_column(String(500))
+    music_preview_url: Mapped[str | None] = mapped_column(String(500))
+    music_start_sec: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    music_duration_sec: Mapped[int] = mapped_column(Integer, default=15, server_default="15")
+    caption_color: Mapped[str | None] = mapped_column(String(24))
+    caption_bg: Mapped[str | None] = mapped_column(String(24))
+    caption_y: Mapped[int | None] = mapped_column(Integer)
+    filter_css: Mapped[str | None] = mapped_column(String(40))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -319,14 +339,38 @@ class DirectMessage(Base):
     media_url: Mapped[str | None] = mapped_column(String(500))
     shared_post_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("posts.id", ondelete="SET NULL"))
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    unsent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    unsent_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
 
     conversation: Mapped[Conversation] = relationship(back_populates="messages")
-    sender: Mapped[User] = relationship()
+    sender: Mapped[User] = relationship(foreign_keys=[sender_id])
     shared_post: Mapped[Post | None] = relationship(foreign_keys=[shared_post_id])
     reactions: Mapped[list["DirectMessageReaction"]] = relationship(
         back_populates="message", cascade="all, delete-orphan"
     )
+    deletions: Mapped[list["DirectMessageDeletion"]] = relationship(
+        back_populates="message", cascade="all, delete-orphan"
+    )
+
+
+class DirectMessageDeletion(Base):
+    __tablename__ = "direct_message_deletions"
+
+    message_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("direct_messages.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    deleted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    message: Mapped[DirectMessage] = relationship(back_populates="deletions")
+    user: Mapped[User] = relationship()
+
+    __table_args__ = (Index("ix_dm_deletions_user", "user_id"),)
 
 
 class DirectMessageReaction(Base):

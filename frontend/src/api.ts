@@ -49,6 +49,17 @@ export function setApiUrl(url: string): string {
   return normalized;
 }
 
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
 type Options = RequestInit & { auth?: boolean };
 let refreshInFlight: Promise<boolean> | null = null;
 
@@ -92,7 +103,8 @@ async function request<T>(path: string, options: Options, canRefresh: boolean): 
     const detail = Array.isArray(body.detail)
       ? body.detail.map((item: { msg?: string }) => item.msg || '').filter(Boolean).join('; ')
       : typeof body.detail === 'string' ? body.detail : '';
-    throw new Error(detail || 'Có lỗi xảy ra. Vui lòng thử lại.');
+    const errCode = response.headers.get('X-Error-Code') || undefined;
+    throw new ApiError(detail || 'Có lỗi xảy ra. Vui lòng thử lại.', response.status, errCode);
   }
   if (response.status === 204) return undefined as T;
   return response.json();

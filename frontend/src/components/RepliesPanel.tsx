@@ -1,9 +1,9 @@
 import { formatDistanceToNowStrict } from 'date-fns';
 import { vi } from 'date-fns/locale';
-import { Check, CornerDownRight, Heart, LoaderCircle, Pencil, Send, Sparkles, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Check, Copy, CornerDownRight, Heart, LoaderCircle, Pencil, Send, Sparkles, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { api } from '../api';
+import { api, ApiError } from '../api';
 import { useAuth } from '../App';
 import type { Page, Reply } from '../types';
 import { openKmaiChat } from '../utils/kmai';
@@ -18,10 +18,21 @@ type Props = {
   postId: string;
   authorUsername: string;
   highlightReplyId?: string | null;
+  isPostDeleted?: boolean;
+  deletedReason?: 'author' | 'moderator' | string | null;
+  onPostUnavailable?: (reason: 'author' | 'moderator' | 'blocked') => void;
   onCountChange: (change: number) => void;
 };
 
-export function RepliesPanel({ postId, authorUsername, highlightReplyId, onCountChange }: Props) {
+export function RepliesPanel({
+  postId,
+  authorUsername,
+  highlightReplyId,
+  isPostDeleted = false,
+  deletedReason = null,
+  onPostUnavailable,
+  onCountChange,
+}: Props) {
   const { user } = useAuth();
   const confirm = useConfirm();
   const navigate = useNavigate();
@@ -36,9 +47,27 @@ export function RepliesPanel({ postId, authorUsername, highlightReplyId, onCount
   const [kmaiStatusText, setKmaiStatusText] = useState('');
   const [kmaiSlowMode, setKmaiSlowMode] = useState(false);
   const [error, setError] = useState('');
+  const [threadClosedReason, setThreadClosedReason] = useState<'author' | 'moderator' | 'blocked' | null>(
+    isPostDeleted ? (deletedReason === 'moderator' ? 'moderator' : 'author') : null,
+  );
+  const [parentDeletedNotice, setParentDeletedNotice] = useState('');
+  const [copiedDraft, setCopiedDraft] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const replyRefs = useRef<Map<string, HTMLElement>>(new Map());
   const pollTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (isPostDeleted) {
+      setThreadClosedReason(deletedReason === 'moderator' ? 'moderator' : 'author');
+    }
+  }, [isPostDeleted, deletedReason]);
+
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('kma:ws-send', { detail: { type: 'post.subscribe', post_id: postId } }));
+    return () => {
+      window.dispatchEvent(new CustomEvent('kma:ws-send', { detail: { type: 'post.unsubscribe', post_id: postId } }));
+    };
+  }, [postId]);
 
   useEffect(() => {
     let active = true;
@@ -83,14 +112,61 @@ export function RepliesPanel({ postId, authorUsername, highlightReplyId, onCount
       setKmaiStatusText(detail.message);
       setKmaiSlowMode(detail.stage === 'analyzing_image');
     };
+    const onPostDeletedLive = (event: Event) => {
+      const detail = (event as CustomEvent<{ post_id?: string; deleted_by?: string }>).detail;
+      if (!detail || detail.post_id !== postId) return;
+      const reason = detail.deleted_by === 'moderator' ? 'moderator' : 'author';
+      setThreadClosedReason(reason);
+      setKmaiWaiting(false);
+      setKmaiStatusText('');
+      if (pollTimerRef.current) {
+        window.clearInterval(pollTimerRef.current);
+        pollTimerRef.current = null;
+      }
+      onPostUnavailable?.(reason);
+    };
+    const onPostBlockedLive = (event: Event) => {
+      const detail = (event as CustomEvent<{ type?: string; post_id?: string }>).detail;
+      if (!detail || detail.post_id !== postId) return;
+      if (detail.type === 'post.blocked') {
+        setThreadClosedReason('blocked');
+        onPostUnavailable?.('blocked');
+      } else if (detail.type === 'post.unblocked') {
+        setThreadClosedReason((cur) => (cur === 'blocked' ? null : cur));
+      }
+    };
+    const onReplyDeletedLive = (event: Event) => {
+      const detail = (event as CustomEvent<{ post_id?: string; removed_ids?: string[] }>).detail;
+      if (!detail || detail.post_id !== postId || !detail.removed_ids?.length) return;
+      const removedSet = new Set(detail.removed_ids);
+      setReplies((current) => {
+        const next = current.filter((item) => !removedSet.has(item.id));
+        const delta = current.length - next.length;
+        if (delta > 0) onCountChange(-delta);
+        return next;
+      });
+      setReplyingTo((cur) => {
+        if (cur && removedSet.has(cur.id)) {
+          setParentDeletedNotice('Bình luận bạn đang trả lời vừa bị xóa. Bạn vẫn có thể giữ nội dung để đăng như bình luận gốc.');
+          return null;
+        }
+        return cur;
+      });
+    };
     window.addEventListener('kma:reply-created', onLiveReply);
     window.addEventListener('kma:kmai-status', onKmaiStatus);
+    window.addEventListener('kma:post-deleted-live', onPostDeletedLive);
+    window.addEventListener('kma:post-blocked-live', onPostBlockedLive);
+    window.addEventListener('kma:reply-deleted-live', onReplyDeletedLive);
     return () => {
       window.removeEventListener('kma:reply-created', onLiveReply);
       window.removeEventListener('kma:kmai-status', onKmaiStatus);
+      window.removeEventListener('kma:post-deleted-live', onPostDeletedLive);
+      window.removeEventListener('kma:post-blocked-live', onPostBlockedLive);
+      window.removeEventListener('kma:reply-deleted-live', onReplyDeletedLive);
       if (pollTimerRef.current) window.clearInterval(pollTimerRef.current);
     };
-  }, [postId, onCountChange]);
+  }, [postId, onCountChange, onPostUnavailable]);
 
   const startKmaiPollingFallback = (knownCount: number, isSlow = false) => {
     if (pollTimerRef.current) window.clearInterval(pollTimerRef.current);
@@ -132,9 +208,20 @@ export function RepliesPanel({ postId, authorUsername, highlightReplyId, onCount
     }, 2000);
   };
 
+  const copyDraft = async () => {
+    if (!content.trim()) return;
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopiedDraft(true);
+      window.setTimeout(() => setCopiedDraft(false), 2000);
+    } catch {
+      // Fallback ignored
+    }
+  };
+
   const createReply = async () => {
-    if (!content.trim() || busy) return;
-    setBusy(true); setError('');
+    if (!content.trim() || busy || threadClosedReason) return;
+    setBusy(true); setError(''); setParentDeletedNotice('');
     try {
       const created = await api<Reply>(`/posts/${postId}/replies`, {
         method: 'POST',
@@ -155,7 +242,26 @@ export function RepliesPanel({ postId, authorUsername, highlightReplyId, onCount
         setKmaiSlowMode(isSlow);
         startKmaiPollingFallback(nextCount, isSlow);
       }
-    } catch (reason) { setError((reason as Error).message); }
+    } catch (reason) {
+      if (reason instanceof ApiError) {
+        if (reason.code === 'POST_DELETED' || reason.status === 410) {
+          const closedKind = reason.code === 'POST_BLOCKED' ? 'blocked' : 'author';
+          setThreadClosedReason(closedKind);
+          onPostUnavailable?.(closedKind);
+          return;
+        }
+        if (reason.code === 'PARENT_REPLY_DELETED' || reason.status === 409) {
+          const missingId = replyingTo?.id;
+          if (missingId) {
+            setReplies((current) => current.filter((item) => item.id !== missingId && item.parent_id !== missingId));
+          }
+          setReplyingTo(null);
+          setParentDeletedNotice('Bình luận bạn đang trả lời vừa bị xóa. Bạn vẫn có thể đăng lại như bình luận gốc.');
+          return;
+        }
+      }
+      setError((reason as Error).message);
+    }
     finally { setBusy(false); }
   };
 
@@ -277,7 +383,9 @@ export function RepliesPanel({ postId, authorUsername, highlightReplyId, onCount
             {edited && <span>· đã sửa</span>}
             {user?.id === reply.author.id && !editing && (
               <div className="reply-tools">
-                <button onClick={() => { setEditingId(reply.id); setEditingContent(reply.content); }} aria-label="Sửa bình luận"><Pencil /></button>
+                {!threadClosedReason && (
+                  <button onClick={() => { setEditingId(reply.id); setEditingContent(reply.content); }} aria-label="Sửa bình luận"><Pencil /></button>
+                )}
                 <button onClick={() => deleteReply(reply.id)} aria-label="Xóa bình luận"><Trash2 /></button>
               </div>
             )}
@@ -292,20 +400,22 @@ export function RepliesPanel({ postId, authorUsername, highlightReplyId, onCount
             <>
               <p><RichText text={reply.content} /></p>
               {firstUrl && <LinkPreviewCard url={firstUrl} compact />}
-              <div className="reply-actions-bar">
-                <button
-                  type="button"
-                  className={reply.liked ? 'liked' : ''}
-                  onClick={() => toggleReplyLike(reply)}
-                  aria-label={reply.liked ? 'Bỏ thích bình luận' : 'Thích bình luận'}
-                >
-                  <Heart size={13} fill={reply.liked ? 'currentColor' : 'none'} />
-                  {likesCount > 0 && <span>{likesCount}</span>}
-                </button>
-                <button type="button" onClick={() => startReplyTo(reply)}>
-                  <CornerDownRight size={13} /> Trả lời
-                </button>
-              </div>
+              {!threadClosedReason && (
+                <div className="reply-actions-bar">
+                  <button
+                    type="button"
+                    className={reply.liked ? 'liked' : ''}
+                    onClick={() => toggleReplyLike(reply)}
+                    aria-label={reply.liked ? 'Bỏ thích bình luận' : 'Thích bình luận'}
+                  >
+                    <Heart size={13} fill={reply.liked ? 'currentColor' : 'none'} />
+                    {likesCount > 0 && <span>{likesCount}</span>}
+                  </button>
+                  <button type="button" onClick={() => startReplyTo(reply)}>
+                    <CornerDownRight size={13} /> Trả lời
+                  </button>
+                </div>
+              )}
             </>
           )}
         </div>
@@ -313,41 +423,78 @@ export function RepliesPanel({ postId, authorUsername, highlightReplyId, onCount
     );
   };
 
+  const closedMessage =
+    threadClosedReason === 'moderator'
+      ? 'Bài viết này đã bị quản trị viên gỡ bỏ nên không thể gửi thêm bình luận.'
+      : threadClosedReason === 'blocked'
+        ? 'Bài viết này hiện đang bị tạm ẩn nên tạm khóa bình luận mới.'
+        : 'Bài viết này đã bị tác giả xóa nên không thể gửi thêm bình luận.';
+
   return (
     <section className="replies-panel" aria-label="Bình luận">
-      {replyingTo && (
-        <div className="replying-banner">
-          <span>Đang trả lời <b>@{replyingTo.author.username}</b></span>
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={() => setReplyingTo(null)}
-            aria-label="Hủy trả lời bình luận"
-          >
-            <X size={14} />
-          </button>
+      {threadClosedReason ? (
+        <div className="thread-closed-banner" role="alert">
+          <div className="thread-closed-head">
+            <AlertTriangle size={16} />
+            <span>{closedMessage}</span>
+          </div>
+          {content.trim() && (
+            <div className="thread-draft-rescue">
+              <small>Bản nháp bạn đang viết vẫn được giữ nguyên:</small>
+              <p>{content}</p>
+              <button type="button" className="secondary-btn" onClick={copyDraft}>
+                {copiedDraft ? <Check size={14} /> : <Copy size={14} />}
+                <span>{copiedDraft ? 'Đã sao chép!' : 'Sao chép nội dung'}</span>
+              </button>
+            </div>
+          )}
         </div>
+      ) : (
+        <>
+          {parentDeletedNotice && (
+            <div className="reply-parent-deleted-banner" role="status">
+              <AlertTriangle size={14} />
+              <span>{parentDeletedNotice}</span>
+              <button type="button" className="icon-btn" onClick={() => setParentDeletedNotice('')} aria-label="Đóng thông báo">
+                <X size={14} />
+              </button>
+            </div>
+          )}
+          {replyingTo && (
+            <div className="replying-banner">
+              <span>Đang trả lời <b>@{replyingTo.author.username}</b></span>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setReplyingTo(null)}
+                aria-label="Hủy trả lời bình luận"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
+          <div className="reply-composer">
+            {user && <Avatar user={user} size={32} />}
+            <div className="reply-composer-input">
+              <MentionTextarea
+                textareaRef={inputRef}
+                value={content}
+                onChange={(next) => setContent(next.slice(0, 500))}
+                onSubmitShortcut={createReply}
+                placeholder={replyingTo ? `Trả lời @${replyingTo.author.username}... (gõ @ để gọi bạn bè hoặc @KMAI)` : `Trả lời @${authorUsername}... (gõ @ để nhắc tên hoặc @KMAI)`}
+                rows={1}
+                maxLength={500}
+                includeAi={true}
+                disabled={busy}
+              />
+              <span>{content.length}/500</span>
+            </div>
+            <button className="reply-send" disabled={!content.trim() || busy} onClick={createReply} aria-label="Gửi bình luận">
+              {busy ? <LoaderCircle className="spin" /> : <Send />}
+            </button>
+          </div>
+        </>
       )}
-      <div className="reply-composer">
-        {user && <Avatar user={user} size={32} />}
-        <div className="reply-composer-input">
-          <MentionTextarea
-            textareaRef={inputRef}
-            value={content}
-            onChange={(next) => setContent(next.slice(0, 500))}
-            onSubmitShortcut={createReply}
-            placeholder={replyingTo ? `Trả lời @${replyingTo.author.username}... (gõ @ để gọi bạn bè hoặc @KMAI)` : `Trả lời @${authorUsername}... (gõ @ để nhắc tên hoặc @KMAI)`}
-            rows={1}
-            maxLength={500}
-            includeAi={true}
-            disabled={busy}
-          />
-          <span>{content.length}/500</span>
-        </div>
-        <button className="reply-send" disabled={!content.trim() || busy} onClick={createReply} aria-label="Gửi bình luận">
-          {busy ? <LoaderCircle className="spin" /> : <Send />}
-        </button>
-      </div>
 
       {kmaiWaiting && (
         <div className={`kmai-thinking-row ${kmaiSlowMode ? 'is-slow' : ''}`} role="status">

@@ -50,6 +50,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [navigate]);
   const locationRef = useRef(location.pathname);
   locationRef.current = location.pathname;
+  const wsRef = useRef<WebSocket | null>(null);
+  const subscribedPostsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (!user?.id) return;
@@ -58,11 +60,35 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     let retryTimer: number | null = null;
     let attempt = 0;
 
+    const sendRaw = (data: Record<string, unknown>) => {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(data));
+      }
+    };
+
+    const onWsSend = (event: Event) => {
+      const data = (event as CustomEvent<Record<string, unknown>>).detail;
+      if (!data || typeof data.type !== 'string') return;
+      if (data.type === 'post.subscribe' && typeof data.post_id === 'string') {
+        subscribedPostsRef.current.add(data.post_id);
+      } else if (data.type === 'post.unsubscribe' && typeof data.post_id === 'string') {
+        subscribedPostsRef.current.delete(data.post_id);
+      }
+      sendRaw(data);
+    };
+    window.addEventListener('kma:ws-send', onWsSend);
+
     const connect = () => {
       const token = localStorage.getItem('access_token');
       if (!token || closed) return;
       ws = new WebSocket(`${getWsUrl('/ws/chat')}?token=${encodeURIComponent(token)}`);
-      ws.onopen = () => { attempt = 0; };
+      wsRef.current = ws;
+      ws.onopen = () => {
+        attempt = 0;
+        subscribedPostsRef.current.forEach((postId) => {
+          sendRaw({ type: 'post.subscribe', post_id: postId });
+        });
+      };
       ws.onmessage = (event) => {
         try {
           const payload = JSON.parse(event.data);
@@ -82,8 +108,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             }
           } else if (payload.type === 'post.reply_created') {
             window.dispatchEvent(new CustomEvent('kma:reply-created', { detail: payload }));
+          } else if (payload.type === 'post.deleted') {
+            window.dispatchEvent(new CustomEvent('kma:post-deleted-live', { detail: payload }));
+          } else if (payload.type === 'post.blocked' || payload.type === 'post.unblocked') {
+            window.dispatchEvent(new CustomEvent('kma:post-blocked-live', { detail: payload }));
+          } else if (payload.type === 'post.reply_deleted') {
+            window.dispatchEvent(new CustomEvent('kma:reply-deleted-live', { detail: payload }));
           } else if (payload.type === 'kmai.status') {
             window.dispatchEvent(new CustomEvent('kma:kmai-status', { detail: payload }));
+          } else if (payload.type === 'message.unsent') {
+            window.dispatchEvent(new CustomEvent('kma:message-unsent', { detail: payload }));
+            window.dispatchEvent(new Event('kma:messages-changed'));
+          } else if (payload.type === 'message.deleted_for_me') {
+            window.dispatchEvent(new CustomEvent('kma:message-deleted-for-me', { detail: payload }));
+            window.dispatchEvent(new Event('kma:messages-changed'));
           } else if (payload.type === 'message.created' || payload.type === 'conversation.read') {
             window.dispatchEvent(new Event('kma:messages-changed'));
             if (payload.type === 'message.created' && payload.message?.sender?.id !== user.id) {
@@ -119,6 +157,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     connect();
     return () => {
       closed = true;
+      window.removeEventListener('kma:ws-send', onWsSend);
+      wsRef.current = null;
       if (retryTimer) window.clearTimeout(retryTimer);
       if (ws) ws.close();
     };

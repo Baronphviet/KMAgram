@@ -17,6 +17,9 @@ export type Media = { id: string; url: string; thumbnail_url?: string | null; mi
 export type Post = {
   id: string; content: string; author: User; media: Media[]; created_at: string; updated_at: string;
   is_short: boolean;
+  is_deleted?: boolean;
+  deleted_at?: string | null;
+  deleted_reason?: 'author' | 'moderator' | string | null;
   likes_count: number; replies_count: number; reposts_count: number;
   liked: boolean; reposted: boolean; bookmarked: boolean;
 };
@@ -63,12 +66,36 @@ export type UserSummary = {
   is_bot?: boolean;
 };
 
+export type MusicTrack = {
+  track_id: string;
+  title: string;
+  artist: string;
+  artwork_url?: string | null;
+  preview_url: string;
+  track_view_url?: string | null;
+  duration_sec: number;
+};
+
+export type StoryCaptionBg = 'none' | 'dark' | 'light' | 'gradient';
+export type StoryFilter = 'none' | 'warm' | 'cool' | 'mono' | 'vintage' | 'vivid';
+
 export type Story = {
   id: string;
   author: UserSummary;
   media_url: string;
   mime_type: string;
   caption?: string | null;
+  music_track_id?: string | null;
+  music_title?: string | null;
+  music_artist?: string | null;
+  music_artwork_url?: string | null;
+  music_preview_url?: string | null;
+  music_start_sec?: number;
+  music_duration_sec?: number;
+  caption_color?: string | null;
+  caption_bg?: StoryCaptionBg | string | null;
+  caption_y?: number | null;
+  filter_css?: StoryFilter | string | null;
   expires_at: string;
   created_at: string;
   views_count: number;
@@ -113,6 +140,8 @@ export type DirectMessage = {
   shared_post?: SharedPostPreview | null;
   reactions?: MessageReaction[];
   read_at?: string | null;
+  unsent_at?: string | null;
+  is_unsent?: boolean;
   created_at: string;
 };
 

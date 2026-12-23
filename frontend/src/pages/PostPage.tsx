@@ -26,7 +26,7 @@ export function PostPage() {
         initial={post}
         onUpdate={setPost}
         onDelete={() => setPost(null)}
-        defaultRepliesOpen={Boolean(highlightReplyId)}
+        defaultRepliesOpen={Boolean(highlightReplyId || post.is_deleted)}
         highlightReplyId={highlightReplyId}
       />
     ) : (

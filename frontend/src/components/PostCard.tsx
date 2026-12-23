@@ -1,11 +1,12 @@
 import { formatDistanceToNowStrict } from 'date-fns';
 import { vi } from 'date-fns/locale';
-import { Bookmark, ChevronLeft, ChevronRight, Heart, Languages, LoaderCircle, MessageCircle, MoreHorizontal, Pencil, Repeat2, Send, Shield, Trash2 } from 'lucide-react';
-import { FormEvent, useEffect, useRef, useState } from 'react';
+import { AlertTriangle, Bookmark, ChevronLeft, ChevronRight, Heart, Languages, LoaderCircle, MessageCircle, MoreHorizontal, Pencil, Repeat2, Send, Shield, Trash2 } from 'lucide-react';
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../App';
 import type { AITranslateResponse, Post } from '../types';
+import { countWords, isLongPost, MAX_POST_CHARS, MAX_POST_WORDS } from '../utils/text';
 import { resolveMediaUrl } from '../utils/urls';
 import { playLikeSound, playRepostSound } from '../utils/sound';
 import { Avatar } from './Avatar';
@@ -37,7 +38,9 @@ export function PostCard({
   highlightReplyId?: string | null;
 }) {
   const [post, setPost] = useState(initial);
-  const [repliesOpen, setRepliesOpen] = useState(defaultRepliesOpen);
+  const [repliesOpen, setRepliesOpen] = useState(defaultRepliesOpen || Boolean(initial.is_deleted));
+  const [expanded, setExpanded] = useState(false);
+  const [liveUnavailable, setLiveUnavailable] = useState<'author' | 'moderator' | 'blocked' | null>(null);
   const [menu, setMenu] = useState(false);
   const { user } = useAuth();
   const confirm = useConfirm();
@@ -67,8 +70,35 @@ export function PostCard({
 
   useEffect(() => { setPost(initial); }, [initial]);
   useEffect(() => {
-    if (defaultRepliesOpen) setRepliesOpen(true);
-  }, [defaultRepliesOpen]);
+    if (defaultRepliesOpen || initial.is_deleted) setRepliesOpen(true);
+  }, [defaultRepliesOpen, initial.is_deleted]);
+  useEffect(() => {
+    const onDeleted = (event: Event) => {
+      const detail = (event as CustomEvent<{ post_id?: string; deleted_by?: string }>).detail;
+      if (!detail || detail.post_id !== post.id) return;
+      const reason = detail.deleted_by === 'moderator' ? 'moderator' : 'author';
+      setLiveUnavailable(reason);
+      setPost((current) => ({ ...current, is_deleted: true, deleted_reason: reason, content: '', media: [] }));
+    };
+    const onBlocked = (event: Event) => {
+      const detail = (event as CustomEvent<{ type?: string; post_id?: string }>).detail;
+      if (!detail || detail.post_id !== post.id) return;
+      if (detail.type === 'post.blocked') setLiveUnavailable('blocked');
+      else if (detail.type === 'post.unblocked') setLiveUnavailable((cur) => (cur === 'blocked' ? null : cur));
+    };
+    window.addEventListener('kma:post-deleted-live', onDeleted);
+    window.addEventListener('kma:post-blocked-live', onBlocked);
+    return () => {
+      window.removeEventListener('kma:post-deleted-live', onDeleted);
+      window.removeEventListener('kma:post-blocked-live', onBlocked);
+    };
+  }, [post.id]);
+  const handlePostUnavailable = useCallback((reason: 'author' | 'moderator' | 'blocked') => {
+    setLiveUnavailable(reason);
+    if (reason !== 'blocked') {
+      setPost((current) => ({ ...current, is_deleted: true, deleted_reason: reason, content: '', media: [] }));
+    }
+  }, []);
   useEffect(() => {
     if (!menu) return;
     const onPointerDown = (event: MouseEvent) => {
@@ -103,9 +133,10 @@ export function PostCard({
     window.dispatchEvent(new CustomEvent('kma:post-deleted', { detail: post.id }));
     onDelete?.(post.id);
   };
+  const draftWords = countWords(draft);
   const savePost = async (event: FormEvent) => {
     event.preventDefault();
-    if (busy || !draft.trim()) return;
+    if (busy || !draft.trim() || draftWords > MAX_POST_WORDS) return;
     setBusy(true); setError('');
     try {
       const updated = await api<Post>(`/posts/${post.id}`, { method: 'PATCH', body: JSON.stringify({ content: draft.trim() }) });
@@ -209,14 +240,25 @@ export function PostCard({
 
   const isTextOnly = post.media.length === 0 && Boolean(post.content);
   const firstUrl = post.content ? extractFirstUrl(post.content) : null;
+  const collapsible = !defaultRepliesOpen && isLongPost(post.content);
+  const clamped = collapsible && !expanded;
   const contentBlock = post.content ? (
     <>
       {isTextOnly ? (
-        <div className={`post-text-frame ${post.content.trim().length <= 60 ? 'is-short' : ''}`}>
-          <p className="post-content"><RichText text={post.content} /></p>
+        <div className={`post-text-frame ${post.content.trim().length <= 60 ? 'is-short' : ''} ${collapsible ? 'is-long' : ''}`}>
+          <p className={`post-content ${clamped ? 'clamped' : ''}`}><RichText text={post.content} /></p>
         </div>
       ) : (
-        <p className="post-content"><Link to={`/${post.author.username}`}>{post.author.username}</Link> <RichText text={post.content} /></p>
+        <p className={`post-content ${clamped ? 'clamped' : ''}`}><Link to={`/${post.author.username}`}>{post.author.username}</Link> <RichText text={post.content} /></p>
+      )}
+      {collapsible && (
+        <button
+          type="button"
+          className="post-readmore-btn"
+          onClick={() => setExpanded((prev) => !prev)}
+        >
+          {expanded ? 'Thu gọn' : `Xem thêm (${countWords(post.content).toLocaleString('vi-VN')} từ)`}
+        </button>
       )}
       {firstUrl && <LinkPreviewCard url={firstUrl} />}
       <div className="post-translate-row">
@@ -239,6 +281,44 @@ export function PostCard({
   ) : null;
 
   if (removed) return <p className="action-feedback" role="status">Bài viết đã được gỡ khỏi giao diện.</p>;
+  if (post.is_deleted || liveUnavailable) {
+    const reason = liveUnavailable || (post.deleted_reason === 'moderator' ? 'moderator' : 'author');
+    const tombstoneText =
+      reason === 'moderator'
+        ? 'Bài viết gốc đã bị quản trị viên gỡ bỏ.'
+        : reason === 'blocked'
+          ? 'Bài viết gốc hiện đang bị quản trị viên tạm ẩn.'
+          : 'Bài viết gốc đã bị tác giả xóa.';
+    return (
+      <article className="post surface post-tombstone-card">
+        <div className="post-body">
+          <div className="post-tombstone-banner" role="status">
+            <AlertTriangle size={18} />
+            <span>{tombstoneText}</span>
+            {onDelete && !defaultRepliesOpen && (
+              <button type="button" className="secondary-btn" onClick={removeFromView}>
+                Ẩn khỏi bảng tin
+              </button>
+            )}
+          </div>
+          {repliesOpen && (
+            <RepliesPanel
+              postId={post.id}
+              authorUsername={post.author.username}
+              highlightReplyId={highlightReplyId}
+              isPostDeleted={true}
+              deletedReason={reason}
+              onPostUnavailable={handlePostUnavailable}
+              onCountChange={(change) => setPost((current) => ({
+                ...current,
+                replies_count: Math.max(0, current.replies_count + change),
+              }))}
+            />
+          )}
+        </div>
+      </article>
+    );
+  }
   return (
     <article className="post surface">
       <div className="post-body">
@@ -355,6 +435,9 @@ export function PostCard({
             postId={post.id}
             authorUsername={post.author.username}
             highlightReplyId={highlightReplyId}
+            isPostDeleted={Boolean(post.is_deleted)}
+            deletedReason={post.deleted_reason}
+            onPostUnavailable={handlePostUnavailable}
             onCountChange={(change) => setPost((current) => ({
               ...current,
               replies_count: Math.max(0, current.replies_count + change),
@@ -373,16 +456,19 @@ export function PostCard({
             autoFocus
             value={draft}
             onChange={setDraft}
-            maxLength={500}
-            rows={5}
+            maxLength={MAX_POST_CHARS}
+            rows={8}
             required
             disabled={busy}
-            placeholder="Chỉnh sửa nội dung bài viết... (gõ @ để nhắc bạn bè)"
+            placeholder="Chỉnh sửa nội dung bài viết (tối đa 9.999 từ)... (gõ @ để nhắc bạn bè)"
           />
         </label>
-        <small>{draft.length}/500 ký tự · Chỉnh sửa nội dung văn bản</small>
+        <small className={draftWords > MAX_POST_WORDS ? 'form-error' : ''}>
+          {draftWords.toLocaleString('vi-VN')} / {MAX_POST_WORDS.toLocaleString('vi-VN')} từ
+          {draftWords > MAX_POST_WORDS ? ' · Vượt quá giới hạn số từ!' : ' · Chỉnh sửa nội dung văn bản'}
+        </small>
         {error && <p className="form-error" role="alert">{error}</p>}
-        <footer><button type="button" className="secondary-btn" disabled={busy} onClick={() => setEditing(false)}>Hủy</button><button className="primary-btn" disabled={busy || !draft.trim()}>{busy ? 'Đang lưu...' : 'Lưu thay đổi'}</button></footer>
+        <footer><button type="button" className="secondary-btn" disabled={busy} onClick={() => setEditing(false)}>Hủy</button><button className="primary-btn" disabled={busy || !draft.trim() || draftWords > MAX_POST_WORDS}>{busy ? 'Đang lưu...' : 'Lưu thay đổi'}</button></footer>
       </form></Dialog>}
     </article>
   );

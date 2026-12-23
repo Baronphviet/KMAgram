@@ -1,10 +1,11 @@
-import { ArrowLeft, Clapperboard, Flag, Image as ImageIcon, MessageCircle, Plus, Search, Send, SmilePlus, Sparkles } from 'lucide-react';
+import { ArrowLeft, Clapperboard, Flag, Image as ImageIcon, MessageCircle, MoreHorizontal, Plus, RotateCcw, Search, Send, SmilePlus, Sparkles, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, getWsUrl } from '../api';
 import { useAuth } from '../App';
 import { Avatar } from '../components/Avatar';
+import { useConfirm } from '../components/ConfirmDialog';
 import { Dialog } from '../components/Dialog';
 import { EmojiPicker } from '../components/EmojiPicker';
 import { RichText } from '../components/RichText';
@@ -21,6 +22,7 @@ export function MessagesPage() {
   const { conversationId } = useParams();
   const navigate = useNavigate();
   const { user: me } = useAuth();
+  const confirm = useConfirm();
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [messages, setMessages] = useState<DirectMessage[]>([]);
@@ -38,6 +40,7 @@ export function MessagesPage() {
   const [kmaiSlowMode, setKmaiSlowMode] = useState(false);
   const [reactingMsgId, setReactingMsgId] = useState<string | null>(null);
   const [showExtraReacts, setShowExtraReacts] = useState(false);
+  const [actionMenuMsgId, setActionMenuMsgId] = useState<string | null>(null);
 
   const threadEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -187,6 +190,73 @@ export function MessagesPage() {
                 ),
               );
             }
+          } else if (payload.type === 'message.unsent' && payload.message_id) {
+            const updatedMsg = payload.message as DirectMessage | undefined;
+            if (payload.conversation_id === activeConvIdRef.current) {
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === payload.message_id
+                    ? {
+                        ...m,
+                        ...(updatedMsg || {}),
+                        content: '',
+                        media_url: null,
+                        shared_post_id: null,
+                        shared_post: null,
+                        reactions: [],
+                        unsent_at: payload.unsent_at || new Date().toISOString(),
+                        is_unsent: true,
+                      }
+                    : m,
+                ),
+              );
+              setReactingMsgId((cur) => (cur === payload.message_id ? null : cur));
+              setActionMenuMsgId((cur) => (cur === payload.message_id ? null : cur));
+            }
+            setConversations((prev) =>
+              prev.map((c) => {
+                if (c.id !== payload.conversation_id) return c;
+                const isLast = c.last_message?.id === payload.message_id;
+                const wasUnread =
+                  isLast && c.last_message?.sender.id !== me?.id && !c.last_message?.read_at;
+                return {
+                  ...c,
+                  last_message: isLast
+                    ? {
+                        ...c.last_message!,
+                        content: '',
+                        media_url: null,
+                        shared_post_id: null,
+                        shared_post: null,
+                        reactions: [],
+                        unsent_at: payload.unsent_at || new Date().toISOString(),
+                        is_unsent: true,
+                      }
+                    : c.last_message,
+                  unread_count: wasUnread ? Math.max(0, c.unread_count - 1) : c.unread_count,
+                };
+              }),
+            );
+            window.dispatchEvent(new Event('kma:messages-changed'));
+          } else if (payload.type === 'message.deleted_for_me' && payload.message_id) {
+            if (payload.conversation_id === activeConvIdRef.current) {
+              setMessages((prev) => prev.filter((m) => m.id !== payload.message_id));
+            }
+            setConversations((prev) =>
+              prev.map((c) =>
+                c.id === payload.conversation_id
+                  ? {
+                      ...c,
+                      last_message: (payload.last_message ?? null) as DirectMessage | null,
+                      unread_count:
+                        typeof payload.unread_count === 'number'
+                          ? payload.unread_count
+                          : c.unread_count,
+                    }
+                  : c,
+              ),
+            );
+            window.dispatchEvent(new Event('kma:messages-changed'));
           } else if (payload.type === 'conversation.read') {
             if (payload.conversation_id === activeConvIdRef.current && payload.reader_id !== me?.id) {
               setMessages((prev) =>
@@ -359,9 +429,89 @@ export function MessagesPage() {
     }
   };
 
+  useEffect(() => {
+    if (!actionMenuMsgId && !reactingMsgId) return;
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target as HTMLElement;
+      if (!target.closest('.message-actions-cluster')) {
+        setActionMenuMsgId(null);
+        setReactingMsgId(null);
+        setShowExtraReacts(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setActionMenuMsgId(null);
+        setReactingMsgId(null);
+        setShowExtraReacts(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [actionMenuMsgId, reactingMsgId]);
+
+  const unsendMessage = async (msg: DirectMessage) => {
+    if (!conversationId) return;
+    setActionMenuMsgId(null);
+    const ok = await confirm({
+      title: 'Thu hồi tin nhắn',
+      message: 'Tin nhắn này sẽ bị thu hồi cho tất cả mọi người trong cuộc trò chuyện.',
+      confirmLabel: 'Thu hồi',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      const res = await api<{ message_id: string; unsent_at: string; message: DirectMessage }>(
+        `/messages/conversations/${conversationId}/messages/${msg.id}/unsend`,
+        { method: 'POST' },
+      );
+      setMessages((prev) => prev.map((m) => (m.id === msg.id ? res.message : m)));
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === conversationId && c.last_message?.id === msg.id
+            ? { ...c, last_message: res.message }
+            : c,
+        ),
+      );
+      window.dispatchEvent(new Event('kma:messages-changed'));
+    } catch (reason) {
+      setError((reason as Error).message);
+    }
+  };
+
+  const deleteMessageForMe = async (msg: DirectMessage) => {
+    if (!conversationId) return;
+    setActionMenuMsgId(null);
+    try {
+      const res = await api<{
+        message_id: string;
+        last_message: DirectMessage | null;
+        unread_count: number;
+      }>(`/messages/conversations/${conversationId}/messages/${msg.id}`, {
+        method: 'DELETE',
+      });
+      setMessages((prev) => prev.filter((m) => m.id !== msg.id));
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === conversationId
+            ? { ...c, last_message: res.last_message, unread_count: res.unread_count }
+            : c,
+        ),
+      );
+      window.dispatchEvent(new Event('kma:messages-changed'));
+    } catch (reason) {
+      setError((reason as Error).message);
+    }
+  };
+
   const renderLastPreview = (conv: Conversation) => {
     const last = conv.last_message;
     if (!last) return `@${conv.peer.username}`;
+    if (last.is_unsent || last.unsent_at) return 'Đã thu hồi một tin nhắn';
     if (last.content) return last.content.replace(/\s+/g, ' ').trim();
     if (last.shared_post_id) return '[Đã chia sẻ một bài viết]';
     if (last.media_url) return '[Hình ảnh]';
@@ -505,8 +655,9 @@ export function MessagesPage() {
               ) : (
                 messages.map((msg) => {
                   const mine = msg.sender.id === me?.id;
+                  const isUnsent = Boolean(msg.is_unsent || msg.unsent_at);
                   const sharedMedia = msg.shared_post?.media?.[0];
-                  const reactions = msg.reactions || [];
+                  const reactions = isUnsent ? [] : msg.reactions || [];
                   const grouped = reactions.reduce<Record<string, { emoji: string; count: number; mine: boolean; users: string[] }>>((acc, item) => {
                     const entry = acc[item.emoji] || { emoji: item.emoji, count: 0, mine: false, users: [] };
                     entry.count += 1;
@@ -517,119 +668,161 @@ export function MessagesPage() {
                   }, {});
                   const reactionGroups = Object.values(grouped);
                   const pickerOpen = reactingMsgId === msg.id;
+                  const menuOpen = actionMenuMsgId === msg.id;
 
                   return (
                     <div
                       key={msg.id}
-                      className={`message-row ${mine ? 'mine' : 'theirs'} ${reactionGroups.length ? 'has-reactions' : ''}`}
+                      className={`message-row ${mine ? 'mine' : 'theirs'} ${reactionGroups.length ? 'has-reactions' : ''} ${isUnsent ? 'is-unsent' : ''}`}
                     >
                       {!mine && <Avatar user={msg.sender} size={28} />}
                       <div className="message-bubble-wrap">
                         <div className="message-bubble-line">
-                          <div className="message-bubble">
-                            {msg.shared_post ? (
-                              <Link to={`/posts/${msg.shared_post.id}`} className="shared-post-card">
-                                <div className="shared-post-head">
-                                  <Avatar user={msg.shared_post.author} size={22} />
-                                  <b>
-                                    @{msg.shared_post.author.username}
-                                    <UserBadges user={msg.shared_post.author} compact />
-                                  </b>
-                                </div>
-                                {sharedMedia && (
-                                  <div className="shared-post-media">
-                                    {sharedMedia.mime_type.startsWith('video/') ? (
-                                      <div className="shared-post-video-placeholder">
-                                        <Clapperboard size={18} />
-                                        <span>{msg.shared_post.is_short ? 'Short video' : 'Video'}</span>
+                          <div className={`message-bubble ${isUnsent ? 'unsent' : ''}`}>
+                            {isUnsent ? (
+                              <p className="message-unsent-text">
+                                {mine ? 'Bạn đã thu hồi một tin nhắn' : `@${msg.sender.username} đã thu hồi một tin nhắn`}
+                              </p>
+                            ) : (
+                              <>
+                                {msg.shared_post ? (
+                                  <Link to={`/posts/${msg.shared_post.id}`} className="shared-post-card">
+                                    <div className="shared-post-head">
+                                      <Avatar user={msg.shared_post.author} size={22} />
+                                      <b>
+                                        @{msg.shared_post.author.username}
+                                        <UserBadges user={msg.shared_post.author} compact />
+                                      </b>
+                                    </div>
+                                    {sharedMedia && (
+                                      <div className="shared-post-media">
+                                        {sharedMedia.mime_type.startsWith('video/') ? (
+                                          <div className="shared-post-video-placeholder">
+                                            <Clapperboard size={18} />
+                                            <span>{msg.shared_post.is_short ? 'Short video' : 'Video'}</span>
+                                          </div>
+                                        ) : (
+                                          <img src={resolveMediaUrl(sharedMedia.url)} alt="Bài viết được chia sẻ" loading="lazy" />
+                                        )}
                                       </div>
-                                    ) : (
-                                      <img src={resolveMediaUrl(sharedMedia.url)} alt="Bài viết được chia sẻ" loading="lazy" />
                                     )}
-                                  </div>
+                                    {msg.shared_post.content && (
+                                      <p className="shared-post-excerpt">{msg.shared_post.content}</p>
+                                    )}
+                                    <small className="shared-post-cta">Xem bài viết →</small>
+                                  </Link>
+                                ) : msg.shared_post_id ? (
+                                  <div className="shared-post-unavailable">Bài viết này đã bị xóa hoặc không còn khả dụng.</div>
+                                ) : null}
+                                {msg.media_url && (
+                                  <a href={resolveMediaUrl(msg.media_url)} target="_blank" rel="noreferrer" className="message-media-link">
+                                    <img src={resolveMediaUrl(msg.media_url)} alt="Ảnh đính kèm" className="message-media" loading="lazy" />
+                                  </a>
                                 )}
-                                {msg.shared_post.content && (
-                                  <p className="shared-post-excerpt">{msg.shared_post.content}</p>
-                                )}
-                                <small className="shared-post-cta">Xem bài viết →</small>
-                              </Link>
-                            ) : msg.shared_post_id ? (
-                              <div className="shared-post-unavailable">Bài viết này không còn khả dụng.</div>
-                            ) : null}
-                            {msg.media_url && (
-                              <a href={resolveMediaUrl(msg.media_url)} target="_blank" rel="noreferrer" className="message-media-link">
-                                <img src={resolveMediaUrl(msg.media_url)} alt="Ảnh đính kèm" className="message-media" loading="lazy" />
-                              </a>
+                                {msg.content && <p><RichText text={msg.content} /></p>}
+                              </>
                             )}
-                            {msg.content && <p><RichText text={msg.content} /></p>}
                             <small className="message-time">
                               {new Date(msg.created_at).toLocaleTimeString('vi-VN', {
                                 hour: '2-digit',
                                 minute: '2-digit',
                               })}
-                              {mine && msg.read_at ? ' · Đã xem' : ''}
+                              {mine && msg.read_at && !isUnsent ? ' · Đã xem' : ''}
                             </small>
                           </div>
 
-                          <div className={`message-react-anchor ${pickerOpen ? 'open' : ''}`}>
-                            <button
-                              type="button"
-                              className="message-react-trigger"
-                              aria-label="Thả cảm xúc cho tin nhắn"
-                              title="Thả cảm xúc"
-                              onClick={() => {
-                                if (pickerOpen) {
-                                  setReactingMsgId(null);
-                                  setShowExtraReacts(false);
-                                } else {
-                                  setReactingMsgId(msg.id);
-                                  setShowExtraReacts(false);
-                                }
-                              }}
-                            >
-                              <SmilePlus size={16} />
-                            </button>
-                            {pickerOpen && (
-                              <div className={`message-react-bar ${mine ? 'align-left' : 'align-right'}`} role="menu" aria-label="Chọn biểu tượng cảm xúc">
-                                <div className="message-react-quick">
-                                  {QUICK_REACTIONS.map((emoji) => (
-                                    <button
-                                      key={emoji}
-                                      type="button"
-                                      className={grouped[emoji]?.mine ? 'selected' : ''}
-                                      onClick={() => toggleReaction(msg.id, emoji)}
-                                      aria-label={`Thả ${emoji}`}
-                                    >
-                                      {emoji}
-                                    </button>
-                                  ))}
-                                  <button
-                                    type="button"
-                                    className="react-more-btn"
-                                    onClick={() => setShowExtraReacts((v) => !v)}
-                                    title="Thêm cảm xúc"
-                                    aria-label="Thêm cảm xúc"
-                                  >
-                                    {showExtraReacts ? '−' : '+'}
-                                  </button>
-                                </div>
-                                {showExtraReacts && (
-                                  <div className="message-react-extra">
-                                    {EXTRA_REACTIONS.map((emoji) => (
+                          <div className={`message-actions-cluster ${pickerOpen || menuOpen ? 'open' : ''}`}>
+                            {!isUnsent && (
+                              <div className={`message-react-anchor ${pickerOpen ? 'open' : ''}`}>
+                                <button
+                                  type="button"
+                                  className="message-react-trigger"
+                                  aria-label="Thả cảm xúc cho tin nhắn"
+                                  title="Thả cảm xúc"
+                                  onClick={() => {
+                                    setActionMenuMsgId(null);
+                                    if (pickerOpen) {
+                                      setReactingMsgId(null);
+                                      setShowExtraReacts(false);
+                                    } else {
+                                      setReactingMsgId(msg.id);
+                                      setShowExtraReacts(false);
+                                    }
+                                  }}
+                                >
+                                  <SmilePlus size={16} />
+                                </button>
+                                {pickerOpen && (
+                                  <div className={`message-react-bar ${mine ? 'align-left' : 'align-right'}`} role="menu" aria-label="Chọn biểu tượng cảm xúc">
+                                    <div className="message-react-quick">
+                                      {QUICK_REACTIONS.map((emoji) => (
+                                        <button
+                                          key={emoji}
+                                          type="button"
+                                          className={grouped[emoji]?.mine ? 'selected' : ''}
+                                          onClick={() => toggleReaction(msg.id, emoji)}
+                                          aria-label={`Thả ${emoji}`}
+                                        >
+                                          {emoji}
+                                        </button>
+                                      ))}
                                       <button
-                                        key={emoji}
                                         type="button"
-                                        className={grouped[emoji]?.mine ? 'selected' : ''}
-                                        onClick={() => toggleReaction(msg.id, emoji)}
-                                        aria-label={`Thả ${emoji}`}
+                                        className="react-more-btn"
+                                        onClick={() => setShowExtraReacts((v) => !v)}
+                                        title="Thêm cảm xúc"
+                                        aria-label="Thêm cảm xúc"
                                       >
-                                        {emoji}
+                                        {showExtraReacts ? '−' : '+'}
                                       </button>
-                                    ))}
+                                    </div>
+                                    {showExtraReacts && (
+                                      <div className="message-react-extra">
+                                        {EXTRA_REACTIONS.map((emoji) => (
+                                          <button
+                                            key={emoji}
+                                            type="button"
+                                            className={grouped[emoji]?.mine ? 'selected' : ''}
+                                            onClick={() => toggleReaction(msg.id, emoji)}
+                                            aria-label={`Thả ${emoji}`}
+                                          >
+                                            {emoji}
+                                          </button>
+                                        ))}
+                                      </div>
+                                    )}
                                   </div>
                                 )}
                               </div>
                             )}
+
+                            <div className={`message-menu-anchor ${menuOpen ? 'open' : ''}`}>
+                              <button
+                                type="button"
+                                className="message-react-trigger"
+                                aria-label="Tùy chọn tin nhắn"
+                                title="Tùy chọn"
+                                onClick={() => {
+                                  setReactingMsgId(null);
+                                  setShowExtraReacts(false);
+                                  setActionMenuMsgId(menuOpen ? null : msg.id);
+                                }}
+                              >
+                                <MoreHorizontal size={16} />
+                              </button>
+                              {menuOpen && (
+                                <div className={`message-action-menu ${mine ? 'align-left' : 'align-right'}`} role="menu">
+                                  {mine && !isUnsent && (
+                                    <button type="button" className="danger" onClick={() => unsendMessage(msg)}>
+                                      <RotateCcw size={14} /> Thu hồi
+                                    </button>
+                                  )}
+                                  <button type="button" onClick={() => deleteMessageForMe(msg)}>
+                                    <Trash2 size={14} /> Xóa ở phía tôi
+                                  </button>
+                                </div>
+                              )}
+                            </div>
                           </div>
                         </div>
 

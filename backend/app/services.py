@@ -2,7 +2,7 @@ import re
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, or_, select, union
+from sqlalchemy import delete, func, or_, select, union
 from sqlalchemy.orm import Session, selectinload
 
 from app.config import settings
@@ -11,6 +11,7 @@ from app.models import (
     Follow,
     FollowRequest,
     Like,
+    Media,
     Notification,
     NotificationType,
     Post,
@@ -56,7 +57,11 @@ def user_public(db: Session, user: User, viewer: User | None = None, include_ema
     followers = db.scalar(select(func.count()).select_from(Follow).where(Follow.following_id == user.id)) or 0
     following = db.scalar(select(func.count()).select_from(Follow).where(Follow.follower_id == user.id)) or 0
     posts = (
-        db.scalar(select(func.count()).select_from(Post).where(Post.author_id == user.id, ~Post.is_blocked))
+        db.scalar(
+            select(func.count())
+            .select_from(Post)
+            .where(Post.author_id == user.id, ~Post.is_blocked, Post.deleted_at.is_(None))
+        )
         or 0
     )
     replies = db.scalar(
@@ -69,7 +74,7 @@ def user_public(db: Session, user: User, viewer: User | None = None, include_ema
         select(func.count())
         .select_from(Repost)
         .join(Post)
-        .where(Repost.user_id == user.id, ~Post.is_blocked)
+        .where(Repost.user_id == user.id, ~Post.is_blocked, Post.deleted_at.is_(None))
     ) or 0
     follows = bool(viewer and db.get(Follow, {"follower_id": viewer.id, "following_id": user.id}))
     pending_request = bool(
@@ -102,8 +107,16 @@ def user_public(db: Session, user: User, viewer: User | None = None, include_ema
     return UserPublic(**values)
 
 
-def post_query(viewer: User | None = None):
-    query = select(Post).join(User, User.id == Post.author_id).options(selectinload(Post.author), selectinload(Post.media)).where(~Post.is_blocked, User.status == UserStatus.ACTIVE)
+def post_query(viewer: User | None = None, *, include_deleted: bool = False):
+    filters = [~Post.is_blocked, User.status == UserStatus.ACTIVE]
+    if not include_deleted:
+        filters.append(Post.deleted_at.is_(None))
+    query = (
+        select(Post)
+        .join(User, User.id == Post.author_id)
+        .options(selectinload(Post.author), selectinload(Post.media))
+        .where(*filters)
+    )
     if viewer is not None:
         followed = select(Follow.following_id).where(Follow.follower_id == viewer.id)
         blocked_ids = select(blocked_ids_subquery(viewer.id).c[0])
@@ -186,8 +199,27 @@ def notify_mentions(
 
 
 def post_out(db: Session, post: Post, viewer: User | None = None) -> PostOut:
-    likes = db.scalar(select(func.count()).select_from(Like).where(Like.post_id == post.id)) or 0
     replies = db.scalar(select(func.count()).select_from(Reply).where(Reply.post_id == post.id)) or 0
+    if post.deleted_at is not None:
+        return PostOut(
+            id=post.id,
+            content="",
+            author=user_summary(post.author),
+            media=[],
+            is_short=False,
+            is_deleted=True,
+            deleted_at=post.deleted_at,
+            deleted_reason=post.deleted_reason,
+            created_at=post.created_at,
+            updated_at=post.updated_at,
+            likes_count=0,
+            replies_count=replies,
+            reposts_count=0,
+            liked=False,
+            reposted=False,
+            bookmarked=False,
+        )
+    likes = db.scalar(select(func.count()).select_from(Like).where(Like.post_id == post.id)) or 0
     reposts = db.scalar(select(func.count()).select_from(Repost).where(Repost.post_id == post.id)) or 0
     return PostOut(
         id=post.id,
@@ -195,6 +227,9 @@ def post_out(db: Session, post: Post, viewer: User | None = None) -> PostOut:
         author=user_summary(post.author),
         media=[MediaOut.model_validate(item) for item in post.media],
         is_short=post.is_short,
+        is_deleted=False,
+        deleted_at=None,
+        deleted_reason=None,
         created_at=post.created_at,
         updated_at=post.updated_at,
         likes_count=likes,
@@ -260,3 +295,49 @@ def get_post_or_404(db: Session, post_id: uuid.UUID, viewer: User | None = None)
     if not post:
         raise HTTPException(status_code=404, detail="Post not found")
     return post
+
+
+def get_post_for_thread_or_404(db: Session, post_id: uuid.UUID, viewer: User | None = None) -> Post:
+    from fastapi import HTTPException
+
+    post = db.scalar(post_query(viewer, include_deleted=True).where(Post.id == post_id))
+    if not post:
+        raise HTTPException(status_code=404, detail="Post not found")
+    return post
+
+
+def soft_delete_or_hard_delete_post(
+    db: Session, post: Post, actor_id: uuid.UUID, reason: str
+) -> bool:
+    """Hard-delete posts without replies; tombstone-delete posts that have replies.
+
+    Returns True if the post was soft-deleted (tombstone), False if hard-deleted.
+    """
+    from pathlib import Path
+
+    replies_count = (
+        db.scalar(select(func.count()).select_from(Reply).where(Reply.post_id == post.id)) or 0
+    )
+    if replies_count == 0:
+        db.delete(post)
+        return False
+
+    media_rows = db.scalars(select(Media).where(Media.post_id == post.id)).all()
+    upload_root = Path(settings.upload_dir).resolve()
+    for item in media_rows:
+        try:
+            path = Path(item.storage_path).resolve()
+            if upload_root in path.parents and path.exists():
+                path.unlink(missing_ok=True)
+        except Exception:
+            pass
+    db.execute(delete(Media).where(Media.post_id == post.id))
+    db.execute(delete(Like).where(Like.post_id == post.id))
+    db.execute(delete(Repost).where(Repost.post_id == post.id))
+    db.execute(delete(Bookmark).where(Bookmark.post_id == post.id))
+    post.content = ""
+    post.is_short = False
+    post.deleted_at = datetime.now(UTC)
+    post.deleted_by_id = actor_id
+    post.deleted_reason = reason
+    return True

@@ -473,6 +473,13 @@ async def translate_post_content(
         return cached[1][0], label, True, cached[1][1]
 
     link_ctx, _ = await _gather_link_context(source_text, limit=2)
+    truncated_note: str | None = None
+    ai_source_text = source_text
+    if len(source_text) > 4000:
+        ai_source_text = source_text[:4000].rstrip()
+        truncated_note = (
+            "\n\n[Lưu ý: Bài viết dài hơn 4.000 ký tự — bản dịch AI hiển thị phần mở đầu.]"
+        )
 
     if link_ctx:
         messages = [
@@ -491,13 +498,13 @@ async def translate_post_content(
             },
             {
                 "role": "user",
-                "content": f"<LINK_CONTEXT>\n{link_ctx}\n</LINK_CONTEXT>\n\n<POST_TEXT>\n{source_text}\n</POST_TEXT>",
+                "content": f"<LINK_CONTEXT>\n{link_ctx}\n</LINK_CONTEXT>\n\n<POST_TEXT>\n{ai_source_text}\n</POST_TEXT>",
             },
         ]
         raw, _ = await chat_completion(
             messages=messages,
             temperature=0.1,
-            max_tokens=700,
+            max_tokens=1400,
             enable_thinking=False,
         )
         if _LINK_SEPARATOR in raw:
@@ -530,17 +537,20 @@ async def translate_post_content(
             },
             {
                 "role": "user",
-                "content": f"<POST_TEXT>\n{source_text}\n</POST_TEXT>",
+                "content": f"<POST_TEXT>\n{ai_source_text}\n</POST_TEXT>",
             },
         ]
         raw, _ = await chat_completion(
             messages=messages,
             temperature=0.1,
-            max_tokens=700,
+            max_tokens=1400,
             enable_thinking=False,
         )
         translated = _sanitize_output(raw)
         link_note = None
+
+    if truncated_note:
+        translated = f"{translated}{truncated_note}"
 
     if len(_TRANSLATION_CACHE) >= _TRANSLATION_CACHE_MAX_SIZE:
         oldest_key = min(_TRANSLATION_CACHE, key=lambda k: _TRANSLATION_CACHE[k][0])
@@ -727,7 +737,7 @@ async def _process_kmai_mention_async(
         )
         trigger_reply = db.get(Reply, trigger_reply_id)
         requester = db.get(User, requester_id)
-        if not post or not trigger_reply or not requester or requester.is_bot:
+        if not post or post.deleted_at is not None or post.is_blocked or not trigger_reply or not requester or requester.is_bot:
             return
 
         kmai_user = ensure_kmai_bot_user(db)
@@ -748,7 +758,12 @@ async def _process_kmai_mention_async(
             emit_status=True,
         )
 
-        parent_id = trigger_reply.parent_id or trigger_reply.id
+        latest_post = db.get(Post, post_id)
+        latest_trigger = db.get(Reply, trigger_reply_id)
+        if not latest_post or latest_post.deleted_at is not None or latest_post.is_blocked or not latest_trigger:
+            return
+
+        parent_id = latest_trigger.parent_id or latest_trigger.id
         ai_reply = Reply(
             post_id=post.id,
             author_id=kmai_user.id,
@@ -769,6 +784,7 @@ async def _process_kmai_mention_async(
         await manager.send_to_user(requester.id, payload)
         if post.author_id != requester.id:
             await manager.send_to_user(post.author_id, payload)
+        await manager.broadcast_post_event(post.id, payload)
 
 
 # === KMAI Chatbot in Direct Messages ===
@@ -812,7 +828,7 @@ async def _process_kmai_dm_async(
             .where(DirectMessage.id == trigger_message_id)
         )
         requester = db.get(User, requester_id)
-        if not conv or not trigger_msg or not requester or requester.is_bot:
+        if not conv or not trigger_msg or trigger_msg.unsent_at is not None or not requester or requester.is_bot:
             return
 
         kmai_user = ensure_kmai_bot_user(db)
@@ -848,6 +864,7 @@ async def _process_kmai_dm_async(
                         .where(
                             DirectMessage.conversation_id == conv.id,
                             DirectMessage.id != trigger_msg.id,
+                            DirectMessage.unsent_at.is_(None),
                         )
                         .order_by(DirectMessage.created_at.desc())
                         .limit(10)
@@ -954,6 +971,12 @@ async def _process_kmai_dm_async(
                         answer = "Hiện tại KMAI chưa được cấu hình API key. Vui lòng thử lại sau nhé."
                     except AIProviderError:
                         answer = "Mình đang hơi bận một chút, bạn gửi lại sau vài giây nhé!"
+
+        latest_unsent_at = db.scalar(
+            select(DirectMessage.unsent_at).where(DirectMessage.id == trigger_message_id)
+        )
+        if latest_unsent_at is not None:
+            return
 
         reply_msg = DirectMessage(
             conversation_id=conv.id,

@@ -13,15 +13,18 @@ from app.kmai_service import (
     will_analyze_post_images,
 )
 from app.models import Follow, Media, NotificationType, Post, Reply, ReplyLike, User
+from app.realtime import broadcast_post_event_sync
 from app.schemas import Message, PostCreate, PostList, PostOut, PostUpdate, ReplyCreate, ReplyList, ReplyOut
 from app.services import (
     blocked_ids_subquery,
+    get_post_for_thread_or_404,
     get_post_or_404,
     notify,
     notify_mentions,
     post_out,
     post_query,
     reply_out,
+    soft_delete_or_hard_delete_post,
 )
 
 router = APIRouter(prefix="/posts", tags=["Post / Thread"])
@@ -85,7 +88,7 @@ def get_post(
     viewer: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
-    return post_out(db, get_post_or_404(db, post_id, viewer), viewer)
+    return post_out(db, get_post_for_thread_or_404(db, post_id, viewer), viewer)
 
 
 @router.patch("/{post_id}", response_model=PostOut)
@@ -109,8 +112,18 @@ def delete_post(post_id: uuid.UUID, user: User = Depends(get_current_user), db: 
     post = get_post_or_404(db, post_id, user)
     if post.author_id != user.id:
         raise HTTPException(status_code=403, detail="You can only delete your own posts")
-    db.delete(post)
+    is_tombstone = soft_delete_or_hard_delete_post(db, post, user.id, "author")
     db.commit()
+    broadcast_post_event_sync(
+        post_id,
+        {
+            "type": "post.deleted",
+            "post_id": str(post_id),
+            "deleted_by": "author",
+            "is_tombstone": is_tombstone,
+            "message": "Bài viết này đã bị tác giả xóa.",
+        },
+    )
     return Message(message="Post deleted")
 
 
@@ -122,13 +135,41 @@ def create_reply(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    raw_post = db.get(Post, post_id)
+    if not raw_post:
+        raise HTTPException(
+            status_code=410,
+            detail="Bài viết này đã bị xóa và không còn tồn tại.",
+            headers={"X-Error-Code": "POST_DELETED"},
+        )
+    if raw_post.deleted_at is not None:
+        reason_msg = (
+            "Bài viết này đã bị quản trị viên gỡ bỏ, không thể gửi bình luận mới."
+            if raw_post.deleted_reason == "moderator"
+            else "Bài viết này đã bị tác giả xóa, không thể gửi bình luận mới."
+        )
+        raise HTTPException(
+            status_code=410,
+            detail=reason_msg,
+            headers={"X-Error-Code": "POST_DELETED"},
+        )
+    if raw_post.is_blocked:
+        raise HTTPException(
+            status_code=410,
+            detail="Bài viết này hiện đang bị tạm ẩn, không thể gửi bình luận mới.",
+            headers={"X-Error-Code": "POST_BLOCKED"},
+        )
     post = get_post_or_404(db, post_id, user)
     parent_id: uuid.UUID | None = None
     parent_author_id: uuid.UUID | None = None
     if data.parent_id:
         parent = db.scalar(select(Reply).where(Reply.id == data.parent_id, Reply.post_id == post_id))
         if not parent:
-            raise HTTPException(status_code=404, detail="Parent reply not found")
+            raise HTTPException(
+                status_code=409,
+                detail="Bình luận bạn đang trả lời vừa bị xóa.",
+                headers={"X-Error-Code": "PARENT_REPLY_DELETED"},
+            )
         parent_id = parent.parent_id or parent.id
         parent_author_id = parent.author_id
     reply = Reply(post_id=post.id, author_id=user.id, parent_id=parent_id, content=data.content.strip())
@@ -176,11 +217,20 @@ def create_reply(
     db.commit()
     db.refresh(reply)
     reply.author = user
+    out = reply_out(db, reply, user, kmai_triggered=kmai_triggered, kmai_notice=kmai_notice)
+    broadcast_post_event_sync(
+        post.id,
+        {
+            "type": "post.reply_created",
+            "post_id": str(post.id),
+            "reply": out.model_dump(mode="json"),
+        },
+    )
 
     if kmai_triggered:
         background_tasks.add_task(process_kmai_mention_background, post.id, reply.id, user.id)
 
-    return reply_out(db, reply, user, kmai_triggered=kmai_triggered, kmai_notice=kmai_notice)
+    return out
 
 
 @router.get("/{post_id}/replies", response_model=ReplyList)
@@ -190,7 +240,7 @@ def get_replies(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    get_post_or_404(db, post_id, user)
+    get_post_for_thread_or_404(db, post_id, user)
     offset, limit = page
     blocked_ids = select(blocked_ids_subquery(user.id).c[0])
     condition = (Reply.post_id == post_id, Reply.author_id.not_in(blocked_ids))
@@ -210,6 +260,13 @@ def update_reply(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    raw_post = db.get(Post, post_id)
+    if not raw_post or raw_post.deleted_at is not None:
+        raise HTTPException(
+            status_code=410,
+            detail="Bài viết gốc đã bị xóa, không thể chỉnh sửa bình luận.",
+            headers={"X-Error-Code": "POST_DELETED"},
+        )
     reply = db.scalar(
         select(Reply)
         .options(selectinload(Reply.author))
@@ -237,8 +294,19 @@ def delete_reply(
         raise HTTPException(status_code=404, detail="Reply not found")
     if reply.author_id != user.id:
         raise HTTPException(status_code=403, detail="You can only delete your own replies")
+    child_ids = db.scalars(select(Reply.id).where(Reply.parent_id == reply.id)).all()
+    removed_ids = [str(reply.id), *(str(cid) for cid in child_ids)]
     db.delete(reply)
     db.commit()
+    broadcast_post_event_sync(
+        post_id,
+        {
+            "type": "post.reply_deleted",
+            "post_id": str(post_id),
+            "reply_id": str(reply_id),
+            "removed_ids": removed_ids,
+        },
+    )
     return Message(message="Reply deleted")
 
 
@@ -249,6 +317,13 @@ def like_reply(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    raw_post = db.get(Post, post_id)
+    if not raw_post or raw_post.deleted_at is not None:
+        raise HTTPException(
+            status_code=410,
+            detail="Bài viết gốc đã bị xóa.",
+            headers={"X-Error-Code": "POST_DELETED"},
+        )
     get_post_or_404(db, post_id, user)
     reply = db.scalar(select(Reply).where(Reply.id == reply_id, Reply.post_id == post_id))
     if not reply:

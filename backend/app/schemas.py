@@ -1,10 +1,19 @@
+import re
 import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from app.models import NotificationType, ReportStatus, UserRole, UserStatus
+
+MAX_POST_WORDS = 9999
+MAX_POST_CHARS = 150_000
+
+
+def count_words(text: str) -> int:
+    stripped = (text or "").strip()
+    return len(re.findall(r"\S+", stripped)) if stripped else 0
 
 
 class ORMModel(BaseModel):
@@ -134,9 +143,19 @@ class MediaOut(ORMModel):
 
 
 class PostCreate(BaseModel):
-    content: str = Field(default="", max_length=500)
+    content: str = Field(default="", max_length=MAX_POST_CHARS)
     media_ids: list[uuid.UUID] = Field(default_factory=list, max_length=10)
     is_short: bool = False
+
+    @field_validator("content")
+    @classmethod
+    def validate_word_count(cls, value: str) -> str:
+        words = count_words(value)
+        if words > MAX_POST_WORDS:
+            raise ValueError(
+                f"Bài viết không được vượt quá {MAX_POST_WORDS:,} từ (hiện tại: {words:,} từ)."
+            )
+        return value
 
     @model_validator(mode="after")
     def content_or_media(self):
@@ -148,7 +167,19 @@ class PostCreate(BaseModel):
 
 
 class PostUpdate(BaseModel):
-    content: str = Field(min_length=1, max_length=500)
+    content: str = Field(min_length=1, max_length=MAX_POST_CHARS)
+
+    @field_validator("content")
+    @classmethod
+    def validate_word_count(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Nội dung bài viết không được để trống.")
+        words = count_words(value)
+        if words > MAX_POST_WORDS:
+            raise ValueError(
+                f"Bài viết không được vượt quá {MAX_POST_WORDS:,} từ (hiện tại: {words:,} từ)."
+            )
+        return value
 
 
 class PostOut(ORMModel):
@@ -157,6 +188,9 @@ class PostOut(ORMModel):
     author: UserSummary
     media: list[MediaOut] = []
     is_short: bool = False
+    is_deleted: bool = False
+    deleted_at: datetime | None = None
+    deleted_reason: str | None = None
     created_at: datetime
     updated_at: datetime
     likes_count: int = 0
@@ -335,10 +369,31 @@ class AITranslateResponse(BaseModel):
     link_note: str | None = None
 
 
+class MusicTrackOut(BaseModel):
+    track_id: str
+    title: str
+    artist: str
+    artwork_url: str | None = None
+    preview_url: str
+    track_view_url: str | None = None
+    duration_sec: int = 30
+
+
 class StoryCreate(BaseModel):
     media_url: str = Field(min_length=1, max_length=500)
     mime_type: str = Field(min_length=3, max_length=100)
     caption: str | None = Field(default=None, max_length=300)
+    music_track_id: str | None = Field(default=None, max_length=64)
+    music_title: str | None = Field(default=None, max_length=160)
+    music_artist: str | None = Field(default=None, max_length=160)
+    music_artwork_url: str | None = Field(default=None, max_length=500)
+    music_preview_url: str | None = Field(default=None, max_length=500)
+    music_start_sec: int = Field(default=0, ge=0, le=25)
+    music_duration_sec: int = Field(default=15, ge=5, le=30)
+    caption_color: str | None = Field(default=None, max_length=24)
+    caption_bg: Literal["none", "dark", "light", "gradient"] | None = None
+    caption_y: int | None = Field(default=None, ge=12, le=88)
+    filter_css: Literal["none", "warm", "cool", "mono", "vintage", "vivid"] | None = None
 
 
 class StoryOut(ORMModel):
@@ -347,6 +402,17 @@ class StoryOut(ORMModel):
     media_url: str
     mime_type: str
     caption: str | None = None
+    music_track_id: str | None = None
+    music_title: str | None = None
+    music_artist: str | None = None
+    music_artwork_url: str | None = None
+    music_preview_url: str | None = None
+    music_start_sec: int = 0
+    music_duration_sec: int = 15
+    caption_color: str | None = None
+    caption_bg: str | None = None
+    caption_y: int | None = None
+    filter_css: str | None = None
     expires_at: datetime
     created_at: datetime
     views_count: int = 0
@@ -421,7 +487,23 @@ class DirectMessageOut(ORMModel):
     shared_post: SharedPostPreview | None = None
     reactions: list[MessageReactionOut] = Field(default_factory=list)
     read_at: datetime | None = None
+    unsent_at: datetime | None = None
+    is_unsent: bool = False
     created_at: datetime
+
+
+class MessageUnsendOut(BaseModel):
+    conversation_id: uuid.UUID
+    message_id: uuid.UUID
+    unsent_at: datetime
+    message: DirectMessageOut
+
+
+class MessageDeleteForMeOut(BaseModel):
+    conversation_id: uuid.UUID
+    message_id: uuid.UUID
+    last_message: DirectMessageOut | None = None
+    unread_count: int = 0
 
 
 class SharePostToMessagesRequest(BaseModel):

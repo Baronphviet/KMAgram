@@ -45,7 +45,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title=settings.app_name,
-    version="1.0.0",
+    version="1.1.0",
     description="Production-oriented REST API for a Threads-style social network.",
     openapi_url=f"{settings.api_prefix}/openapi.json",
     docs_url="/docs",
