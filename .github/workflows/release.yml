@@ -45,7 +45,7 @@ jobs:
         env:
           VITE_API_URL: ${{ vars.KMAGRAM_PUBLIC_URL && format('{0}/api/v1', vars.KMAGRAM_PUBLIC_URL) || '' }}
           VITE_PUBLIC_WEB_URL: ${{ vars.KMAGRAM_PUBLIC_URL || '' }}
-        run: npm run dist:win
+        run: npm run dist:win -- --publish never
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
@@ -81,7 +81,7 @@ jobs:
         env:
           VITE_API_URL: ${{ vars.KMAGRAM_PUBLIC_URL && format('{0}/api/v1', vars.KMAGRAM_PUBLIC_URL) || '' }}
           VITE_PUBLIC_WEB_URL: ${{ vars.KMAGRAM_PUBLIC_URL || '' }}
-        run: npm run dist:linux
+        run: npm run dist:linux -- --publish never
 
       - name: Upload Linux artifacts
         uses: actions/upload-artifact@v4
