@@ -51,7 +51,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: kmagram-windows
-          path: desktop/release/*.exe
+          path: |
+            desktop/release/*.exe
+            desktop/release/*.blockmap
+            desktop/release/latest.yml
           retention-days: 14
 
   build-desktop-linux:
@@ -84,7 +87,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: kmagram-linux
-          path: desktop/release/*.AppImage
+          path: |
+            desktop/release/*.AppImage
+            desktop/release/latest-linux.yml
           retention-days: 14
 
   publish-release:

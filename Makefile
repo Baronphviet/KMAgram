@@ -1,8 +1,12 @@
-.PHONY: up down migrate seed test lint
+.PHONY: up down maintenance-on maintenance-off migrate seed test lint
 up:
-	docker compose up --build
+	docker compose up -d --build
 down:
 	docker compose down
+maintenance-on:
+	docker compose stop api
+maintenance-off:
+	docker compose start api
 migrate:
 	docker compose exec api alembic upgrade head
 seed:

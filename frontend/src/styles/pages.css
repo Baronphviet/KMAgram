@@ -5132,3 +5132,215 @@
   font-weight: 700;
   color: var(--text-secondary);
 }
+
+/* ===== Desktop Auto-Update Banner ===== */
+.update-banner {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 1200;
+  width: min(410px, calc(100vw - 32px));
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(0, 149, 246, 0.35);
+  background: color-mix(in srgb, var(--surface) 92%, #0095f6 8%);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.38);
+  color: var(--text);
+}
+
+.update-banner-icon {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 149, 246, 0.16);
+  color: #38a8ff;
+}
+
+.update-banner-copy {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 3px;
+}
+
+.update-banner-copy b {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.update-banner-copy small {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.update-progress-track {
+  margin-top: 4px;
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--line-strong);
+  overflow: hidden;
+}
+
+.update-progress-track > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #0095f6, #38bdf8);
+  transition: width 180ms ease;
+}
+
+.update-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.update-banner-actions .primary-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+/* ===== Static / SPA Maintenance Screen ===== */
+.maintenance-page {
+  min-height: 100dvh;
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.maintenance-card {
+  position: relative;
+  z-index: 1;
+  width: min(500px, 100%);
+  padding: 40px 32px;
+  border-radius: 26px;
+  border: 1px solid var(--line-strong);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  backdrop-filter: blur(18px);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.36);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.maintenance-logo {
+  margin-bottom: 18px;
+}
+
+.maintenance-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  background: rgba(245, 158, 11, 0.12);
+  color: #f59e0b;
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 14px;
+}
+
+.maintenance-card h1 {
+  font-size: clamp(22px, 3vw, 27px);
+  line-height: 1.25;
+  margin: 0 0 10px;
+}
+
+.maintenance-card p {
+  margin: 0 0 24px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.6;
+  max-width: 400px;
+}
+
+.maintenance-retry-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px 22px;
+  min-width: 210px;
+}
+
+.maintenance-meta {
+  margin-top: 18px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+/* ===== Subtle Version Label (5-tap hidden server config) ===== */
+.version-tap-btn {
+  background: transparent;
+  border: 0;
+  padding: 2px 4px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  cursor: default;
+  user-select: none;
+  transition: color var(--t-fast) var(--ease);
+}
+
+.version-tap-btn:hover {
+  color: var(--text-secondary);
+}
+
+.settings-version-row {
+  align-items: center;
+}
+
+.settings-version-row .version-tap-btn {
+  padding: 0;
+  font-size: inherit;
+}
+
+.settings-version-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.settings-version-actions .primary-btn,
+.settings-version-actions .secondary-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .settings-version-row {
+    flex-wrap: wrap;
+  }
+
+  .settings-version-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}

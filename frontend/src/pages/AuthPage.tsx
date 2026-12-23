@@ -1,11 +1,11 @@
-import { ArrowRight, Download, Eye, EyeOff, LoaderCircle, MailCheck, Server } from 'lucide-react';
-import { FormEvent, useEffect, useState } from 'react';
+import { ArrowRight, Download, Eye, EyeOff, LoaderCircle, MailCheck } from 'lucide-react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, getApiUrl, saveSession, setApiUrl } from '../api';
 import { useAuth } from '../App';
 import { Dialog } from '../components/Dialog';
 import type { User } from '../types';
-import { isDesktopApp } from '../utils/urls';
+import { getPlatformVersionLabel, isDesktopApp } from '../utils/urls';
 
 type TokenPair = { access_token: string; refresh_token: string; user: User };
 type AuthMode = 'login' | 'register' | 'forgot' | 'reset';
@@ -27,14 +27,52 @@ export function AuthPage({ initialMode = 'login' }: { initialMode?: AuthMode }) 
   const [otpCooldown, setOtpCooldown] = useState(0);
   const [devCodeHint, setDevCodeHint] = useState('');
 
-  // Desktop server config dialog
+  // Hidden desktop server config dialog (tap version 5x or press Ctrl+Shift+S)
   const [serverDialogOpen, setServerDialogOpen] = useState(false);
   const [serverUrl, setServerUrl] = useState(() => getApiUrl());
   const [serverStatus, setServerStatus] = useState('');
   const [serverBusy, setServerBusy] = useState(false);
+  const [versionLabel, setVersionLabel] = useState(() => (isDesktopApp() ? getPlatformVersionLabel() : ''));
+  const tapCountRef = useRef(0);
+  const tapTimerRef = useRef<number | null>(null);
 
   const register = mode === 'register';
   const recovering = mode === 'forgot' || mode === 'reset';
+
+  useEffect(() => {
+    if (!isDesktopApp()) return;
+    window.electronAPI?.getAppVersion?.().then((ver) => {
+      setVersionLabel(getPlatformVersionLabel(window.electronAPI?.platform, ver));
+    }).catch(() => undefined);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        setServerUrl(getApiUrl());
+        setServerStatus('');
+        setServerDialogOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      if (tapTimerRef.current) window.clearTimeout(tapTimerRef.current);
+    };
+  }, []);
+
+  const handleVersionTap = () => {
+    tapCountRef.current += 1;
+    if (tapTimerRef.current) window.clearTimeout(tapTimerRef.current);
+    if (tapCountRef.current >= 5) {
+      tapCountRef.current = 0;
+      setServerUrl(getApiUrl());
+      setServerStatus('');
+      setServerDialogOpen(true);
+      return;
+    }
+    tapTimerRef.current = window.setTimeout(() => {
+      tapCountRef.current = 0;
+    }, 2200);
+  };
 
   useEffect(() => {
     if (otpCooldown <= 0) return;
@@ -513,14 +551,11 @@ export function AuthPage({ initialMode = 'login' }: { initialMode?: AuthMode }) 
           {isDesktopApp() ? (
             <button
               type="button"
-              className="auth-download-link auth-server-btn"
-              onClick={() => {
-                setServerUrl(getApiUrl());
-                setServerStatus('');
-                setServerDialogOpen(true);
-              }}
+              className="version-tap-btn"
+              onClick={handleVersionTap}
+              aria-label={`Phiên bản ${versionLabel}`}
             >
-              <Server size={14} /> Cấu hình máy chủ kết nối
+              {versionLabel}
             </button>
           ) : (
             <Link to="/download" className="auth-download-link">

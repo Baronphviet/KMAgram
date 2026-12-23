@@ -59,11 +59,11 @@ fi
 echo "==> [2/4] Dọn file build cũ trong desktop/release/..."
 mkdir -p "$RELEASE_DIR"
 if [[ "$BUILD_LINUX" -eq 1 && "$BUILD_WIN" -eq 1 ]]; then
-  rm -f "$RELEASE_DIR"/*.AppImage "$RELEASE_DIR"/*.exe "$RELEASE_DIR"/*.blockmap 2>/dev/null || true
+  rm -f "$RELEASE_DIR"/*.AppImage "$RELEASE_DIR"/*.exe "$RELEASE_DIR"/*.blockmap "$RELEASE_DIR"/*.yml 2>/dev/null || true
 elif [[ "$BUILD_LINUX" -eq 1 ]]; then
-  rm -f "$RELEASE_DIR"/*.AppImage 2>/dev/null || true
+  rm -f "$RELEASE_DIR"/*.AppImage "$RELEASE_DIR"/latest-linux.yml 2>/dev/null || true
 elif [[ "$BUILD_WIN" -eq 1 ]]; then
-  rm -f "$RELEASE_DIR"/*.exe "$RELEASE_DIR"/*.blockmap 2>/dev/null || true
+  rm -f "$RELEASE_DIR"/*.exe "$RELEASE_DIR"/*.blockmap "$RELEASE_DIR"/latest.yml 2>/dev/null || true
 fi
 
 if [[ "$BUILD_LINUX" -eq 1 ]]; then
@@ -89,7 +89,7 @@ fi
 
 echo ""
 echo "==> Hoàn tất! Danh sách tệp build trong $RELEASE_DIR:"
-ls -lh "$RELEASE_DIR"/*.AppImage "$RELEASE_DIR"/*.exe 2>/dev/null || true
+ls -lh "$RELEASE_DIR"/*.AppImage "$RELEASE_DIR"/*.exe "$RELEASE_DIR"/*.yml 2>/dev/null || true
 echo ""
 echo "==> SHA256:"
 sha256sum "$RELEASE_DIR"/*.AppImage "$RELEASE_DIR"/*.exe 2>/dev/null || true

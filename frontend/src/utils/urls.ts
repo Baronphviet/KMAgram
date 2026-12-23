@@ -22,6 +22,13 @@ export function isDesktopApp(): boolean {
   );
 }
 
+export function getPlatformVersionLabel(platform?: string, version?: string): string {
+  const raw = (platform || (typeof window !== 'undefined' ? window.electronAPI?.platform : '') || '').toLowerCase();
+  const osLabel = raw.includes('win') ? 'windows' : raw.includes('darwin') || raw.includes('mac') ? 'macos' : 'linux';
+  const ver = (version || '1.0.1').replace(/^v/i, '');
+  return `${osLabel}-v${ver}`;
+}
+
 export function resolveMediaUrl(url?: string | null): string {
   if (!url) return '';
   if (url.startsWith('blob:') || url.startsWith('data:')) {

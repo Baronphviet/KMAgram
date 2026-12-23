@@ -1,5 +1,5 @@
-import { Ban, ChevronRight, Flag, Globe, KeyRound, LoaderCircle, Mail, MailCheck, Moon, Server, Shield, ShieldCheck, Trash2, UserPen, Volume2 } from 'lucide-react';
-import { FormEvent, useEffect, useState } from 'react';
+import { Ban, ChevronRight, Download, Flag, Globe, Info, KeyRound, LoaderCircle, Mail, MailCheck, Moon, RefreshCw, Shield, ShieldCheck, Trash2, UserPen, Volume2 } from 'lucide-react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, getApiUrl, setApiUrl } from '../api';
 import { useAuth } from '../App';
@@ -8,7 +8,7 @@ import { Dialog } from '../components/Dialog';
 import { UserBadges } from '../components/UserBadges';
 import type { Page, User } from '../types';
 import { isSoundEnabled, playNotificationSound, setSoundEnabled } from '../utils/sound';
-import { isDesktopApp } from '../utils/urls';
+import { getPlatformVersionLabel, isDesktopApp, openExternalLink } from '../utils/urls';
 
 const LANGUAGES = [
   { code: 'vi', label: 'Tiếng Việt' },
@@ -77,11 +77,77 @@ export function SettingsPage() {
   const [reportBusy, setReportBusy] = useState(false);
   const [reportError, setReportError] = useState('');
 
-  // Desktop server settings
+  // Hidden desktop server settings (tap version 5x or press Ctrl+Shift+S) & auto-update
   const [serverOpen, setServerOpen] = useState(false);
   const [serverUrl, setServerUrl] = useState(() => getApiUrl());
   const [serverStatus, setServerStatus] = useState('');
   const [serverBusy, setServerBusy] = useState(false);
+  const [versionLabel, setVersionLabel] = useState(() => (isDesktopApp() ? getPlatformVersionLabel() : ''));
+  const [updateStatus, setUpdateStatus] = useState<DesktopUpdateStatus>({ state: 'idle' });
+  const [updateBusy, setUpdateBusy] = useState(false);
+  const tapCountRef = useRef(0);
+  const tapTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!isDesktopApp()) return;
+    window.electronAPI?.getAppVersion?.().then((ver) => {
+      setVersionLabel(getPlatformVersionLabel(window.electronAPI?.platform, ver));
+    }).catch(() => undefined);
+    const unsubscribe = window.electronAPI?.onUpdateStatus?.((payload) => {
+      setUpdateStatus(payload);
+      if (payload.state !== 'checking') {
+        setUpdateBusy(false);
+      }
+    });
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        setServerUrl(getApiUrl());
+        setServerStatus('');
+        setServerOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      unsubscribe?.();
+      window.removeEventListener('keydown', onKeyDown);
+      if (tapTimerRef.current) window.clearTimeout(tapTimerRef.current);
+    };
+  }, []);
+
+  const handleVersionTap = () => {
+    tapCountRef.current += 1;
+    if (tapTimerRef.current) window.clearTimeout(tapTimerRef.current);
+    if (tapCountRef.current >= 5) {
+      tapCountRef.current = 0;
+      setServerUrl(getApiUrl());
+      setServerStatus('');
+      setServerOpen(true);
+      return;
+    }
+    tapTimerRef.current = window.setTimeout(() => {
+      tapCountRef.current = 0;
+    }, 2200);
+  };
+
+  const handleCheckUpdates = async () => {
+    if (updateBusy || !window.electronAPI?.checkForUpdates) return;
+    setUpdateBusy(true);
+    setUpdateStatus({ state: 'checking' });
+    try {
+      const res = await window.electronAPI.checkForUpdates();
+      if (!res.ok && res.error) {
+        setUpdateStatus({ state: 'error', message: res.error });
+        setUpdateBusy(false);
+      } else if (res.state === 'not-available') {
+        setUpdateStatus({ state: 'not-available', version: res.version });
+        setUpdateBusy(false);
+      }
+    } catch (reason) {
+      setUpdateStatus({ state: 'error', message: (reason as Error).message });
+      setUpdateBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (searchParams.get('report') === '1') {
@@ -522,21 +588,68 @@ export function SettingsPage() {
         </button>
 
         {isDesktopApp() && (
-          <button
-            type="button"
-            onClick={() => {
-              setServerUrl(getApiUrl());
-              setServerStatus('');
-              setServerOpen(true);
-            }}
-          >
-            <Server />
+          <div className="settings-option settings-version-row">
+            <Info />
             <span>
-              <b>Máy chủ kết nối (Desktop)</b>
-              <small>{getApiUrl()}</small>
+              <b>Phiên bản ứng dụng</b>
+              <small>
+                <button
+                  type="button"
+                  className="version-tap-btn"
+                  onClick={handleVersionTap}
+                  aria-label={`Phiên bản ${versionLabel}`}
+                >
+                  {versionLabel}
+                </button>
+                {updateStatus.state === 'not-available' && ' · Đã là bản mới nhất'}
+                {updateStatus.state === 'available' && ` · Có bản mới v${updateStatus.version}`}
+                {updateStatus.state === 'portable-available' && ` · Có bản mới v${updateStatus.version} (Portable)`}
+                {updateStatus.state === 'downloading' && ` · Đang tải ${updateStatus.percent ?? 0}%`}
+                {updateStatus.state === 'downloaded' && ` · Đã tải xong v${updateStatus.version}`}
+                {updateStatus.state === 'error' && ` · ${updateStatus.message || 'Không kiểm tra được cập nhật'}`}
+              </small>
             </span>
-            <ChevronRight />
-          </button>
+            <div className="settings-version-actions">
+              {updateStatus.state === 'available' ? (
+                <button
+                  type="button"
+                  className="primary-btn"
+                  onClick={() => window.electronAPI?.downloadUpdate().catch(() => undefined)}
+                >
+                  <Download size={14} /> Tải về
+                </button>
+              ) : updateStatus.state === 'portable-available' && updateStatus.releaseUrl ? (
+                <button
+                  type="button"
+                  className="primary-btn"
+                  onClick={() => openExternalLink(updateStatus.releaseUrl!)}
+                >
+                  <Download size={14} /> Tải bản mới
+                </button>
+              ) : updateStatus.state === 'downloaded' ? (
+                <button
+                  type="button"
+                  className="primary-btn"
+                  onClick={() => window.electronAPI?.installUpdate().catch(() => undefined)}
+                >
+                  <RefreshCw size={14} /> Khởi động lại
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="secondary-btn"
+                  disabled={updateBusy || updateStatus.state === 'downloading'}
+                  onClick={handleCheckUpdates}
+                >
+                  {updateBusy ? (
+                    <><LoaderCircle size={14} className="spin" /> Đang kiểm tra…</>
+                  ) : (
+                    <><RefreshCw size={14} /> Kiểm tra cập nhật</>
+                  )}
+                </button>
+              )}
+            </div>
+          </div>
         )}
 
         <button className="danger" onClick={deactivate}>

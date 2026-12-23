@@ -127,7 +127,9 @@ flowchart LR
 
 ### 6. Đồng nhất Desktop App (Electron)
 - **Single Instance Lock**, lưu/khôi phục kích thước & vị trí cửa sổ (`window-state.json`), menu chuột phải tiếng Việt, phím tắt chuẩn (`Ctrl+R`, `Alt+Left/Right`, `Ctrl +/-/0`), IPC clipboard, thông báo hệ điều hành (bấm nhảy thẳng tới route), badge `(N) KMAgram`.
-- Tự động viết lại đường dẫn media `/uploads/...` và `http://localhost:8000/uploads/...` theo đúng server đang kết nối (**Cấu hình máy chủ kết nối** ngay ngoài màn hình Đăng nhập và trong **Cài đặt**).
+- **Zero-Config & Cấu hình ẩn**: gắn sẵn domain cứng `https://kmagram.tail72efea.ts.net`; ẩn mục cấu hình server thủ công khỏi giao diện chính, thay bằng nhãn phiên bản (`windows-v1.0.1`, `linux-v1.0.1`). Nhấn vào nhãn phiên bản **5 lần** (hoặc **`Ctrl+Shift+S`**) để mở hộp cấu hình dev server.
+- **Tự động cập nhật trong ứng dụng (`electron-updater`)**: tự kiểm tra ngầm sau 5s khi mở app cho **Linux `.AppImage`** & **Windows `setup.exe`** (thanh tiến trình `%`, nút **Khởi động lại & Cập nhật**); riêng bản **Windows Portable `.exe`** tự kiểm tra GitHub Releases và mở liên kết tải trực tiếp.
+- **Trang bảo trì tĩnh**: Web tự phục vụ `maintenance.html` qua Nginx khi dừng API (`make maintenance-on` / `make maintenance-off`); Desktop tự hiển thị màn hình bảo trì với đồng hồ đếm ngược tự kết nối lại 15s ngay cả khi tắt toàn bộ `docker compose down`.
 
 ---
 
@@ -207,6 +209,12 @@ docker compose up -d --build
 - **Kiểm tra sức khỏe qua gateway:** `http://localhost:5173/health`
 - **Swagger API:** `http://localhost:8000/docs`
 
+> **Chế độ bảo trì khi cập nhật module mới:**
+> ```bash
+> make maintenance-on    # Dừng API, giữ Nginx + Tailscale chạy để Web hiện trang bảo trì tĩnh
+> make maintenance-off   # Khởi động lại API sau khi cập nhật xong
+> ```
+>
 > **Khởi tạo dữ liệu mẫu (tùy chọn):**
 > ```bash
 > docker compose exec api python -m app.seed
