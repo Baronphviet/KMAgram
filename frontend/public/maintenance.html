@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta http-equiv="refresh" content="20" />
+    <title>KMAgram — Đang bảo trì hệ thống</title>
+    <style>
+      :root {
+        --bg: #090b0e;
+        --surface: #111419;
+        --line: #232933;
+        --text: #f3f5f7;
+        --muted: #9aa3b2;
+        --primary: #0095f6;
+      }
+      @media (prefers-color-scheme: light) {
+        :root {
+          --bg: #f6f8fa;
+          --surface: #ffffff;
+          --line: #e2e8f0;
+          --text: #0f172a;
+          --muted: #475569;
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        background: var(--bg);
+        color: var(--text);
+        font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        position: relative;
+        overflow: hidden;
+      }
+      .glow {
+        position: fixed;
+        width: 420px;
+        height: 420px;
+        border-radius: 50%;
+        filter: blur(130px);
+        opacity: 0.16;
+        pointer-events: none;
+      }
+      .glow.one { background: #fd1d1d; left: -160px; top: -160px; }
+      .glow.two { background: #833ab4; right: -160px; bottom: -160px; }
+      .card {
+        position: relative;
+        z-index: 1;
+        width: min(100%, 480px);
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 22px;
+        padding: 36px 32px;
+        text-align: center;
+        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.32);
+      }
+      .logo {
+        width: 60px;
+        height: 60px;
+        margin: 0 auto 18px;
+        border-radius: 18px;
+        display: grid;
+        place-items: center;
+        background: linear-gradient(135deg, #fcb045, #fd1d1d, #833ab4);
+        color: #fff;
+        font-size: 32px;
+        font-weight: 800;
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 5px 12px;
+        border-radius: 999px;
+        border: 1px solid rgba(245, 158, 11, 0.38);
+        background: rgba(245, 158, 11, 0.12);
+        color: #f59e0b;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.5px;
+        text-transform: uppercase;
+        margin-bottom: 14px;
+      }
+      .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #f59e0b;
+        animation: pulse 1.6s ease-in-out infinite;
+      }
+      @keyframes pulse {
+        0%, 100% { opacity: 1; transform: scale(1); }
+        50% { opacity: 0.35; transform: scale(0.8); }
+      }
+      h1 {
+        margin: 0 0 10px;
+        font-size: 24px;
+        font-weight: 800;
+        letter-spacing: -0.5px;
+      }
+      p {
+        margin: 0 0 22px;
+        color: var(--muted);
+        font-size: 14px;
+        line-height: 1.6;
+      }
+      button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        height: 44px;
+        padding: 0 22px;
+        border: 0;
+        border-radius: 10px;
+        background: var(--primary);
+        color: #fff;
+        font-size: 14px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      button:hover { opacity: 0.92; }
+      small {
+        display: block;
+        margin-top: 16px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="glow one"></div>
+    <div class="glow two"></div>
+    <main class="card">
+      <div class="logo">K</div>
+      <div class="badge"><span class="dot"></span> Đang bảo trì hệ thống</div>
+      <h1>KMAgram tạm ngừng để nâng cấp</h1>
+      <p>
+        Máy chủ đang được bảo trì hoặc cập nhật module mới. Vui lòng quay lại sau ít phút —
+        trang sẽ tự động tải lại khi hệ thống sẵn sàng.
+      </p>
+      <button type="button" onclick="window.location.reload()">Thử kết nối lại</button>
+      <small>Tự động kiểm tra lại sau 20 giây · KMAgram</small>
+    </main>
+  </body>
+</html>

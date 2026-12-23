@@ -65,6 +65,9 @@ async function request<T>(path: string, options: Options, canRefresh: boolean): 
     if (token) headers.set('Authorization', `Bearer ${token}`);
   }
   const response = await fetch(`${baseUrl}${path}`, { ...options, headers });
+  if ((response.status === 502 || response.status === 503 || response.status === 504) && path !== '/auth/login') {
+    window.dispatchEvent(new CustomEvent('kma:maintenance', { detail: { status: response.status } }));
+  }
   if (response.status === 401 && options.auth !== false && !path.includes('/auth/refresh')) {
     if (canRefresh && localStorage.getItem('refresh_token')) {
       if (!refreshInFlight) {

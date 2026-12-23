@@ -2,6 +2,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { app, BrowserWindow, Menu, Notification, clipboard, ipcMain, net, protocol, shell } = require('electron');
+const { autoUpdater } = require('electron-updater');
+
+const GITHUB_OWNER = 'Baronphviet';
+const GITHUB_REPO = 'KMAgram';
+const IS_PORTABLE = Boolean(process.env.PORTABLE_EXECUTABLE_FILE);
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -25,6 +30,87 @@ const allowedAppOrigin = new URL(startUrl).origin;
 const windowStatePath = () => path.join(app.getPath('userData'), 'window-state.json');
 
 let mainWindow = null;
+
+function sendUpdateStatus(payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('desktop:update-status', payload);
+  }
+}
+
+function compareSemver(a, b) {
+  const clean = (v) => String(v || '').replace(/^v/i, '').split('-')[0].split('.').map((n) => parseInt(n, 10) || 0);
+  const pa = clean(a);
+  const pb = clean(b);
+  for (let i = 0; i < 3; i += 1) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
+  }
+  return 0;
+}
+
+async function checkPortableUpdate() {
+  sendUpdateStatus({ state: 'checking' });
+  try {
+    const res = await fetch(`https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases?per_page=5`, {
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'KMAgram-Desktop' },
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const releases = await res.json();
+    const latest = Array.isArray(releases) ? releases.find((r) => !r.draft) : null;
+    if (!latest || !latest.tag_name) {
+      sendUpdateStatus({ state: 'not-available', version: app.getVersion() });
+      return { ok: true, state: 'not-available' };
+    }
+    const remoteVer = String(latest.tag_name).replace(/^v/i, '');
+    if (compareSemver(remoteVer, app.getVersion()) > 0) {
+      const assets = Array.isArray(latest.assets) ? latest.assets : [];
+      const portableAsset = assets.find((a) => /portable.*\.exe$/i.test(a.name || ''));
+      const downloadUrl = portableAsset?.browser_download_url || latest.html_url;
+      sendUpdateStatus({
+        state: 'portable-available',
+        version: remoteVer,
+        releaseUrl: downloadUrl,
+        releasePageUrl: latest.html_url,
+      });
+      return { ok: true, state: 'portable-available', version: remoteVer, releaseUrl: downloadUrl };
+    }
+    sendUpdateStatus({ state: 'not-available', version: app.getVersion() });
+    return { ok: true, state: 'not-available' };
+  } catch (err) {
+    const msg = err?.message || 'Không thể kiểm tra cập nhật lúc này.';
+    sendUpdateStatus({ state: 'error', message: msg });
+    return { ok: false, error: msg };
+  }
+}
+
+function setupAutoUpdater() {
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.allowPrerelease = true;
+
+  autoUpdater.on('checking-for-update', () => sendUpdateStatus({ state: 'checking' }));
+  autoUpdater.on('update-available', (info) => {
+    sendUpdateStatus({
+      state: 'available',
+      version: info?.version || '',
+      releaseNotes: typeof info?.releaseNotes === 'string' ? info.releaseNotes : '',
+    });
+  });
+  autoUpdater.on('update-not-available', (info) => {
+    sendUpdateStatus({ state: 'not-available', version: info?.version || app.getVersion() });
+  });
+  autoUpdater.on('download-progress', (progress) => {
+    sendUpdateStatus({
+      state: 'downloading',
+      percent: Math.round(progress?.percent || 0),
+    });
+  });
+  autoUpdater.on('update-downloaded', (info) => {
+    sendUpdateStatus({ state: 'downloaded', version: info?.version || '' });
+  });
+  autoUpdater.on('error', (err) => {
+    sendUpdateStatus({ state: 'error', message: err?.message || 'Lỗi cập nhật tự động.' });
+  });
+}
 
 function isExternalHttpUrl(rawUrl) {
   try {
@@ -204,6 +290,36 @@ if (!gotSingleInstanceLock) {
     registerAppProtocol();
 
     ipcMain.handle('app:get-version', () => app.getVersion());
+    ipcMain.handle('app:check-updates', async () => {
+      if (!app.isPackaged) {
+        sendUpdateStatus({ state: 'not-available', version: app.getVersion() });
+        return { ok: true, state: 'not-available', dev: true };
+      }
+      if (IS_PORTABLE) return checkPortableUpdate();
+      try {
+        await autoUpdater.checkForUpdates();
+        return { ok: true };
+      } catch (err) {
+        const msg = err?.message || 'Không thể kiểm tra cập nhật.';
+        sendUpdateStatus({ state: 'error', message: msg });
+        return { ok: false, error: msg };
+      }
+    });
+    ipcMain.handle('app:download-update', async () => {
+      if (!app.isPackaged || IS_PORTABLE) return { ok: false };
+      try {
+        await autoUpdater.downloadUpdate();
+        return { ok: true };
+      } catch (err) {
+        sendUpdateStatus({ state: 'error', message: err?.message || 'Tải bản cập nhật thất bại.' });
+        return { ok: false, error: err?.message };
+      }
+    });
+    ipcMain.handle('app:install-update', () => {
+      if (!app.isPackaged || IS_PORTABLE) return false;
+      autoUpdater.quitAndInstall(false, true);
+      return true;
+    });
     ipcMain.handle('app:open-external', (_event, url) => {
       if (typeof url === 'string' && isExternalHttpUrl(url)) {
         return shell.openExternal(url);
@@ -250,7 +366,19 @@ if (!gotSingleInstanceLock) {
       notif.show();
     });
 
+    setupAutoUpdater();
     createMainWindow();
+
+    // Silent update check 5s after startup on packaged builds
+    if (app.isPackaged) {
+      setTimeout(() => {
+        if (IS_PORTABLE) {
+          checkPortableUpdate().catch(() => undefined);
+        } else {
+          autoUpdater.checkForUpdates().catch(() => undefined);
+        }
+      }, 5000);
+    }
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) {
