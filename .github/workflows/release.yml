@@ -42,6 +42,9 @@ jobs:
 
       - name: Build Windows installers (.exe)
         working-directory: desktop
+        env:
+          VITE_API_URL: ${{ vars.KMAGRAM_PUBLIC_URL && format('{0}/api/v1', vars.KMAGRAM_PUBLIC_URL) || '' }}
+          VITE_PUBLIC_WEB_URL: ${{ vars.KMAGRAM_PUBLIC_URL || '' }}
         run: npm run dist:win
 
       - name: Upload Windows artifacts
@@ -72,6 +75,9 @@ jobs:
 
       - name: Build Linux AppImage
         working-directory: desktop
+        env:
+          VITE_API_URL: ${{ vars.KMAGRAM_PUBLIC_URL && format('{0}/api/v1', vars.KMAGRAM_PUBLIC_URL) || '' }}
+          VITE_PUBLIC_WEB_URL: ${{ vars.KMAGRAM_PUBLIC_URL || '' }}
         run: npm run dist:linux
 
       - name: Upload Linux artifacts

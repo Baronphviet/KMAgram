@@ -148,33 +148,6 @@ def send_password_reset_otp(email: str, username: str, code: str, expires_minute
     return send_email(email, subject, html_body, text_body)
 
 
-def send_password_reset_link(email: str, username: str, reset_url: str, expires_minutes: int) -> str:
-    subject = "[KMAgram] Xác nhận quên mật khẩu & đặt lại mật khẩu"
-    safe_user = html.escape(username)
-    safe_url = html.escape(reset_url, quote=True)
-    html_body = _wrap_html(
-        "Xác nhận quên mật khẩu",
-        (
-            f"<p>Xin chào <b>@{safe_user}</b>,</p>"
-            "<p>Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản KMAgram của bạn. "
-            "Nhấn nút bên dưới để xác nhận và chuyển tới trang đặt mật khẩu mới:</p>"
-            f'<div style="margin:22px 0;text-align:center;">'
-            f'<a href="{safe_url}" style="display:inline-block;padding:12px 24px;'
-            f'background:#0095f6;color:#ffffff;text-decoration:none;border-radius:8px;'
-            f'font-weight:700;">Xác nhận &amp; Đặt lại mật khẩu</a></div>'
-            f"<p>Liên kết này chỉ sử dụng một lần và có hiệu lực trong <b>{expires_minutes} phút</b>.</p>"
-            f'<p style="word-break:break-all;font-size:12px;color:#8b949e;">Hoặc mở đường dẫn: {safe_url}</p>'
-        ),
-    )
-    text_body = (
-        f"Xin chào @{username},\n"
-        f"Truy cập đường dẫn sau để xác nhận quên mật khẩu và đặt lại mật khẩu mới:\n"
-        f"{reset_url}\n"
-        f"Liên kết chỉ sử dụng một lần và có hiệu lực trong {expires_minutes} phút."
-    )
-    return send_email(email, subject, html_body, text_body)
-
-
 def send_change_email_otp(
     current_email: str,
     new_email: str,

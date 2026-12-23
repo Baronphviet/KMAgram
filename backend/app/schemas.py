@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
 from app.models import NotificationType, ReportStatus, UserRole, UserStatus
 
@@ -42,18 +42,9 @@ class ForgotPasswordRequest(BaseModel):
 
 
 class ResetPasswordRequest(BaseModel):
-    email: EmailStr | None = None
-    verification_code: str | None = Field(default=None, min_length=6, max_length=6, pattern=r"^\d{6}$")
-    token: str | None = None
+    email: EmailStr
+    verification_code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
     new_password: str = Field(min_length=8, max_length=128)
-
-    @model_validator(mode="after")
-    def validate_reset_method(self):
-        has_otp = bool(self.email and self.verification_code)
-        has_token = bool(self.token and self.token.strip())
-        if not has_otp and not has_token:
-            raise ValueError("Cần cung cấp email kèm mã OTP 6 chữ số hoặc mã xác nhận đặt lại mật khẩu.")
-        return self
 
 
 class ChangePasswordRequest(BaseModel):
@@ -87,10 +78,8 @@ class UserUpdate(BaseModel):
     avatar_url: str | None = Field(default=None, max_length=500)
     website: str | None = Field(default=None, max_length=500)
     username: str | None = Field(default=None, min_length=3, max_length=30, pattern=r"^[a-zA-Z0-9_.]+$")
-    ai_assistant_enabled: bool | None = None
     is_private: bool | None = None
     preferred_language: Literal["vi", "en", "ja", "ko", "zh", "fr", "de", "es", "th"] | None = None
-    google_api_key: SecretStr | None = Field(default=None, max_length=500)
 
 
 class UserSummary(ORMModel):
@@ -124,8 +113,6 @@ class UserMe(UserPublic):
     email: EmailStr
     email_verified: bool = True
     preferred_language: str = "vi"
-    ai_assistant_enabled: bool = False
-    has_google_api_key: bool = False
 
 
 class TokenPair(BaseModel):
@@ -333,54 +320,6 @@ class AdminVerifyUpdate(BaseModel):
 class Health(BaseModel):
     status: str
     database: str
-
-
-class AIWritingRequest(BaseModel):
-    content: str = Field(min_length=1, max_length=500)
-    action: Literal["rewrite", "spellcheck", "shorten", "tone"]
-    tone: str | None = Field(default=None, max_length=50)
-
-    @model_validator(mode="after")
-    def tone_is_required_for_tone_action(self):
-        if self.action == "tone" and not (self.tone and self.tone.strip()):
-            raise ValueError("Tone is required when action is tone")
-        return self
-
-
-class AIPostQuestionRequest(BaseModel):
-    question: str = Field(min_length=2, max_length=500)
-
-
-class AIImageCaptionRequest(BaseModel):
-    media_id: uuid.UUID
-    instruction: str = Field(min_length=2, max_length=500)
-    image_description: str | None = Field(default=None, min_length=1, max_length=500)
-    previous_caption: str | None = Field(default=None, min_length=1, max_length=500)
-
-    @model_validator(mode="after")
-    def validate_caption_context(self):
-        self.instruction = self.instruction.strip()
-        if len(self.instruction) < 2:
-            raise ValueError("Caption instruction cannot be blank")
-        if (self.image_description is None) != (self.previous_caption is None):
-            raise ValueError("Image description and previous caption must be provided together")
-        return self
-
-
-class AIImageCaptionResponse(BaseModel):
-    content: str
-    image_description: str
-
-
-class AISource(BaseModel):
-    title: str
-    url: str
-
-
-class AIAssistantResponse(BaseModel):
-    content: str
-    sources: list[AISource] = Field(default_factory=list)
-    disclaimer: str | None = None
 
 
 class AITranslateRequest(BaseModel):

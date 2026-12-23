@@ -6,12 +6,11 @@ export type User = {
   is_following: boolean;
   has_pending_follow_request?: boolean;
   is_blocked_by_me?: boolean;
-  created_at: string; ai_assistant_enabled?: boolean;
+  created_at: string;
   is_private?: boolean;
   email_verified?: boolean;
   preferred_language?: string;
   is_bot?: boolean;
-  has_google_api_key?: boolean;
 };
 
 export type Media = { id: string; url: string; thumbnail_url?: string | null; mime_type: string; size_bytes: number; is_ai_generated?: boolean | null; created_at: string };

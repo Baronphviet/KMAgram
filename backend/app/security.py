@@ -1,5 +1,3 @@
-import hashlib
-import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -36,12 +34,3 @@ def decode_token(token: str) -> dict:
         return jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
     except JWTError as exc:
         raise ValueError("Invalid or expired token") from exc
-
-
-def new_reset_token() -> tuple[str, str]:
-    raw = secrets.token_urlsafe(40)
-    return raw, hashlib.sha256(raw.encode()).hexdigest()
-
-
-def hash_reset_token(raw: str) -> str:
-    return hashlib.sha256(raw.encode()).hexdigest()
