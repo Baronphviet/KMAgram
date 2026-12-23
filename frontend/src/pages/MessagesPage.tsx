@@ -41,8 +41,10 @@ export function MessagesPage() {
   const [reactingMsgId, setReactingMsgId] = useState<string | null>(null);
   const [showExtraReacts, setShowExtraReacts] = useState(false);
   const [actionMenuMsgId, setActionMenuMsgId] = useState<string | null>(null);
+  const [popoverPlacement, setPopoverPlacement] = useState<'up' | 'down'>('up');
 
   const threadEndRef = useRef<HTMLDivElement>(null);
+  const threadBodyRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const msgInputRef = useRef<HTMLInputElement>(null);
   const activeConvIdRef = useRef(conversationId);
@@ -518,6 +520,14 @@ export function MessagesPage() {
     return `@${conv.peer.username}`;
   };
 
+  const computePlacement = (btn: HTMLElement): 'up' | 'down' => {
+    const container = threadBodyRef.current;
+    if (!container) return 'up';
+    const cRect = container.getBoundingClientRect();
+    const bRect = btn.getBoundingClientRect();
+    return bRect.top - cRect.top < 120 ? 'down' : 'up';
+  };
+
   return (
     <div className={`messages-shell ${conversationId ? 'has-active' : ''}`}>
       <aside className="messages-list-pane">
@@ -646,7 +656,7 @@ export function MessagesPage() {
               )}
             </header>
 
-            <div className="thread-body">
+            <div className="thread-body" ref={threadBodyRef}>
               {error && <ErrorState message={error} />}
               {loadingMsgs ? (
                 <Loading />
@@ -673,7 +683,7 @@ export function MessagesPage() {
                   return (
                     <div
                       key={msg.id}
-                      className={`message-row ${mine ? 'mine' : 'theirs'} ${reactionGroups.length ? 'has-reactions' : ''} ${isUnsent ? 'is-unsent' : ''}`}
+                      className={`message-row ${mine ? 'mine' : 'theirs'} ${reactionGroups.length ? 'has-reactions' : ''} ${isUnsent ? 'is-unsent' : ''} ${pickerOpen || menuOpen ? 'has-open-popover' : ''}`}
                     >
                       {!mine && <Avatar user={msg.sender} size={28} />}
                       <div className="message-bubble-wrap">
@@ -739,12 +749,13 @@ export function MessagesPage() {
                                   className="message-react-trigger"
                                   aria-label="Thả cảm xúc cho tin nhắn"
                                   title="Thả cảm xúc"
-                                  onClick={() => {
+                                  onClick={(event) => {
                                     setActionMenuMsgId(null);
                                     if (pickerOpen) {
                                       setReactingMsgId(null);
                                       setShowExtraReacts(false);
                                     } else {
+                                      setPopoverPlacement(computePlacement(event.currentTarget));
                                       setReactingMsgId(msg.id);
                                       setShowExtraReacts(false);
                                     }
@@ -753,7 +764,7 @@ export function MessagesPage() {
                                   <SmilePlus size={16} />
                                 </button>
                                 {pickerOpen && (
-                                  <div className={`message-react-bar ${mine ? 'align-left' : 'align-right'}`} role="menu" aria-label="Chọn biểu tượng cảm xúc">
+                                  <div className={`message-react-bar ${mine ? 'align-left' : 'align-right'} ${popoverPlacement === 'down' ? 'open-down' : ''}`} role="menu" aria-label="Chọn biểu tượng cảm xúc">
                                     <div className="message-react-quick">
                                       {QUICK_REACTIONS.map((emoji) => (
                                         <button
@@ -802,16 +813,21 @@ export function MessagesPage() {
                                 className="message-react-trigger"
                                 aria-label="Tùy chọn tin nhắn"
                                 title="Tùy chọn"
-                                onClick={() => {
+                                onClick={(event) => {
                                   setReactingMsgId(null);
                                   setShowExtraReacts(false);
-                                  setActionMenuMsgId(menuOpen ? null : msg.id);
+                                  if (menuOpen) {
+                                    setActionMenuMsgId(null);
+                                  } else {
+                                    setPopoverPlacement(computePlacement(event.currentTarget));
+                                    setActionMenuMsgId(msg.id);
+                                  }
                                 }}
                               >
                                 <MoreHorizontal size={16} />
                               </button>
                               {menuOpen && (
-                                <div className={`message-action-menu ${mine ? 'align-left' : 'align-right'}`} role="menu">
+                                <div className={`message-action-menu ${mine ? 'align-left' : 'align-right'} ${popoverPlacement === 'down' ? 'open-down' : ''}`} role="menu">
                                   {mine && !isUnsent && (
                                     <button type="button" className="danger" onClick={() => unsendMessage(msg)}>
                                       <RotateCcw size={14} /> Thu hồi

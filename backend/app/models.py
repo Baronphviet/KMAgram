@@ -279,9 +279,14 @@ class Story(Base):
 
     id: Mapped[uuid.UUID] = uuid_pk()
     author_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    media_url: Mapped[str] = mapped_column(String(500))
-    mime_type: Mapped[str] = mapped_column(String(100))
-    caption: Mapped[str | None] = mapped_column(String(300))
+    story_type: Mapped[str] = mapped_column(String(16), default="media", server_default="media")
+    media_url: Mapped[str | None] = mapped_column(String(500))
+    mime_type: Mapped[str | None] = mapped_column(String(100))
+    caption: Mapped[str | None] = mapped_column(Text)
+    bg_gradient: Mapped[str | None] = mapped_column(String(40))
+    shared_post_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("posts.id", ondelete="SET NULL"), index=True
+    )
     music_track_id: Mapped[str | None] = mapped_column(String(64))
     music_title: Mapped[str | None] = mapped_column(String(160))
     music_artist: Mapped[str | None] = mapped_column(String(160))
@@ -297,7 +302,22 @@ class Story(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     author: Mapped[User] = relationship()
+    shared_post: Mapped[Post | None] = relationship(foreign_keys=[shared_post_id])
     views: Mapped[list["StoryView"]] = relationship(back_populates="story", cascade="all, delete-orphan")
+    likes: Mapped[list["StoryLike"]] = relationship(back_populates="story", cascade="all, delete-orphan")
+
+
+class StoryLike(Base):
+    __tablename__ = "story_likes"
+
+    story_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("stories.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    story: Mapped[Story] = relationship(back_populates="likes")
+    user: Mapped[User] = relationship()
+
+    __table_args__ = (Index("ix_story_likes_story", "story_id"),)
 
 
 class StoryView(Base):

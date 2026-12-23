@@ -6230,3 +6230,421 @@
     opacity: 1;
   }
 }
+
+/* === v1.1.0 Fix: DM menu auto-flip, Story Text/Post/Heart, Interactive Waveform Scrubber === */
+
+/* Fix clipped message menu & reaction bar near top of thread */
+.message-row.has-open-popover {
+  position: relative;
+  z-index: 40;
+}
+
+.message-action-menu.open-down {
+  bottom: auto;
+  top: calc(100% + 6px);
+}
+
+.message-react-bar.open-down {
+  bottom: auto !important;
+  top: calc(100% + 6px) !important;
+}
+
+/* Story Gradient Backgrounds (used in Text & Post Stories) */
+.story-bg-sunset {
+  background: linear-gradient(155deg, #ff512f 0%, #dd2476 55%, #5b21b6 100%);
+}
+.story-bg-ocean {
+  background: linear-gradient(155deg, #0ea5e9 0%, #2563eb 50%, #1e1b4b 100%);
+}
+.story-bg-aurora {
+  background: linear-gradient(155deg, #10b981 0%, #06b6d4 45%, #7c3aed 100%);
+}
+.story-bg-midnight {
+  background: linear-gradient(155deg, #0f172a 0%, #1e293b 50%, #3b0764 100%);
+}
+.story-bg-rose {
+  background: linear-gradient(155deg, #fb7185 0%, #e11d48 55%, #881337 100%);
+}
+.story-bg-emerald {
+  background: linear-gradient(155deg, #34d399 0%, #059669 55%, #064e3b 100%);
+}
+
+.story-gradient-dot {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  cursor: pointer;
+  padding: 0;
+}
+
+.story-gradient-dot.active {
+  transform: scale(1.15);
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px var(--primary);
+}
+
+/* Story Compose Mode Tabs & Dropzone */
+.story-mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+
+.story-mode-tabs button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.story-mode-tabs button.active {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+.story-upload-dropzone {
+  width: min(300px, 100%);
+  aspect-ratio: 9 / 16;
+  max-height: 46dvh;
+  margin: 0 auto;
+  border-radius: var(--radius-lg);
+  border: 2px dashed var(--line-strong);
+  background: var(--surface-2);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 20px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.story-upload-dropzone:hover {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 8%, var(--surface-2));
+}
+
+.story-upload-dropzone small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.story-music-disabled-note {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 4px 8px;
+}
+
+.story-text-stage-body {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 58px 20px 28px;
+}
+
+.story-text-stage-body textarea {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  resize: none;
+  outline: 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: center;
+  color: #ffffff;
+  font-family: inherit;
+}
+
+.story-text-stage-body textarea::placeholder {
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.story-media-extra-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.story-media-extra-row input[type='text'] {
+  flex: 1;
+  min-width: 0;
+}
+
+.story-repick-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.story-text-counter {
+  text-align: right;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* Interactive 30s Waveform Scrubber */
+.story-wave-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.story-wave-meta small {
+  color: var(--muted);
+}
+
+.story-wave-scrubber {
+  position: relative;
+  height: 52px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--line-strong);
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  padding: 6px;
+}
+
+.story-wave-scrubber:active {
+  cursor: grabbing;
+}
+
+.story-wave-window {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: color-mix(in srgb, var(--primary) 28%, transparent);
+  border-left: 2px solid var(--primary);
+  border-right: 2px solid var(--primary);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.story-wave-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #fde047;
+  box-shadow: 0 0 8px rgba(253, 224, 71, 0.9);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.story-wave-bars {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  z-index: 1;
+}
+
+.story-wave-bars span {
+  flex: 1;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.25);
+  transition: background 0.1s ease;
+}
+
+.story-wave-bars span.in-range {
+  background: var(--primary);
+}
+
+/* StoryViewer Text & Shared Post cards + Heart button */
+.story-text-viewer-card {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 96px 28px 96px;
+  text-align: center;
+}
+
+.story-text-viewer-card p {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  word-break: break-word;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.28);
+}
+
+.story-shared-post-wrap {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 96px 24px 96px;
+  position: relative;
+  z-index: 4;
+}
+
+.story-shared-post-card {
+  width: min(320px, 100%);
+  background: rgba(15, 18, 26, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 18px;
+  padding: 14px;
+  color: #ffffff;
+  text-decoration: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+}
+
+.story-shared-post-media {
+  width: 100%;
+  max-height: 220px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #0b0d12;
+}
+
+.story-shared-post-media img {
+  width: 100%;
+  height: 100%;
+  max-height: 220px;
+  object-fit: cover;
+  display: block;
+}
+
+.story-shared-post-excerpt {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-wrap;
+}
+
+.story-shared-post-note {
+  margin: 0;
+  max-width: 90%;
+  text-align: center;
+  color: #fff;
+  font-weight: 600;
+  font-size: 15px;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+}
+
+.story-shared-post-unavailable {
+  padding: 16px;
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.4);
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 14px;
+  text-align: center;
+}
+
+.story-viewer-footer {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.story-footer-left {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.story-like-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(12, 14, 20, 0.6);
+  backdrop-filter: blur(8px);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.story-like-btn:hover {
+  transform: scale(1.06);
+  background: rgba(12, 14, 20, 0.82);
+}
+
+.story-like-btn.liked {
+  border-color: rgba(239, 68, 68, 0.6);
+  background: rgba(239, 68, 68, 0.18);
+}
+
+.story-heart-burst {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 8;
+}
+
+.story-viewer-liked-badge {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+}
+
+.share-story-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+
+.share-story-box input[type='text'] {
+  width: 100%;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--input-bg);
+  color: var(--text);
+  padding: 8px 10px;
+  outline: 0;
+}

@@ -1,9 +1,9 @@
-import { Music2, Palette, Plus, Sparkles, Type, X } from 'lucide-react';
+import { ImagePlus, Music2, Palette, Plus, Sparkles, Type, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { api } from '../api';
 import { useAuth } from '../App';
-import type { Media, Story, StoryCaptionBg, StoryFilter, StoryGroup } from '../types';
+import type { Media, Story, StoryCaptionBg, StoryFilter, StoryGradient, StoryGroup } from '../types';
 import { Avatar } from './Avatar';
 import { Dialog } from './Dialog';
 import { StoryMusicPicker } from './StoryMusicPicker';
@@ -17,6 +17,15 @@ const FILTER_OPTIONS: { id: StoryFilter; label: string }[] = [
   { id: 'mono', label: 'Đen trắng' },
   { id: 'vintage', label: 'Vintage' },
   { id: 'vivid', label: 'Rực rỡ' },
+];
+
+export const STORY_GRADIENTS: { id: StoryGradient; label: string }[] = [
+  { id: 'sunset', label: 'Hoàng hôn' },
+  { id: 'ocean', label: 'Đại dương' },
+  { id: 'aurora', label: 'Cực quang' },
+  { id: 'midnight', label: 'Đêm sao' },
+  { id: 'rose', label: 'Hồng phấn' },
+  { id: 'emerald', label: 'Ngọc bích' },
 ];
 
 const COLOR_OPTIONS = ['#ffffff', '#111827', '#fde047', '#f472b6', '#38bdf8', '#4ade80'];
@@ -33,9 +42,11 @@ export function StoryBar() {
   const [groups, setGroups] = useState<StoryGroup[]>([]);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const [composeOpen, setComposeOpen] = useState(false);
+  const [composeMode, setComposeMode] = useState<'media' | 'text'>('media');
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState('');
   const [caption, setCaption] = useState('');
+  const [bgGradient, setBgGradient] = useState<StoryGradient>('sunset');
   const [captionColor, setCaptionColor] = useState('#ffffff');
   const [captionBg, setCaptionBg] = useState<StoryCaptionBg>('dark');
   const [captionY, setCaptionY] = useState(78);
@@ -61,6 +72,11 @@ export function StoryBar() {
 
   useEffect(() => {
     loadStories();
+    const onStoryCreated = () => {
+      loadStories();
+    };
+    window.addEventListener('kma:story-created', onStoryCreated);
+    return () => window.removeEventListener('kma:story-created', onStoryCreated);
   }, [loadStories]);
 
   useEffect(() => {
@@ -72,12 +88,15 @@ export function StoryBar() {
   const ownGroupIndex = groups.findIndex((g) => g.author.id === user?.id);
   const ownGroup = ownGroupIndex >= 0 ? groups[ownGroupIndex] : null;
   const otherGroups = groups.filter((g) => g.author.id !== user?.id);
+  const isVideoFile = Boolean(file && file.type.startsWith('video/'));
+  const canUseMusic = composeMode === 'text' || Boolean(file && !isVideoFile);
 
   const resetComposeState = () => {
     setFile(null);
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setPreviewUrl('');
     setCaption('');
+    setBgGradient('sunset');
     setCaptionColor('#ffffff');
     setCaptionBg('dark');
     setCaptionY(78);
@@ -90,20 +109,21 @@ export function StoryBar() {
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
+  const openComposer = (mode: 'media' | 'text' = 'media') => {
+    resetComposeState();
+    setComposeMode(mode);
+    setComposeOpen(true);
+  };
+
   const pickFile = (picked: File | null) => {
     if (!picked) return;
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setFile(picked);
     setPreviewUrl(URL.createObjectURL(picked));
-    setCaption('');
-    setCaptionColor('#ffffff');
-    setCaptionBg('dark');
-    setCaptionY(78);
-    setFilterCss('none');
-    setShowStyleTools(false);
-    setShowFilters(false);
-    setMusicOpen(false);
-    setSelectedMusic(null);
+    setComposeMode('media');
+    if (picked.type.startsWith('video/')) {
+      setSelectedMusic(null);
+    }
     setError('');
     setComposeOpen(true);
   };
@@ -139,36 +159,62 @@ export function StoryBar() {
   };
 
   const publishStory = async () => {
-    if (!file || busy) return;
+    if (busy) return;
+    if (composeMode === 'media' && !file) {
+      setError('Vui lòng chọn ảnh hoặc video, hoặc chuyển sang tab Tin chữ.');
+      return;
+    }
+    if (composeMode === 'text' && !caption.trim()) {
+      setError('Vui lòng nhập nội dung cho tin bài viết.');
+      return;
+    }
     setBusy(true);
     setError('');
     try {
-      const formData = new FormData();
-      formData.append('file', file);
-      const uploaded = await api<Media>('/media', { method: 'POST', body: formData });
-      await api<Story>('/stories', {
-        method: 'POST',
-        body: JSON.stringify({
-          media_url: uploaded.url,
-          mime_type: uploaded.mime_type,
-          caption: caption.trim() || null,
-          caption_color: caption.trim() ? captionColor : null,
-          caption_bg: caption.trim() ? captionBg : null,
-          caption_y: caption.trim() ? captionY : null,
-          filter_css: filterCss !== 'none' ? filterCss : null,
-          ...(selectedMusic
-            ? {
-                music_track_id: selectedMusic.track.track_id,
-                music_title: selectedMusic.track.title,
-                music_artist: selectedMusic.track.artist,
-                music_artwork_url: selectedMusic.track.artwork_url || null,
-                music_preview_url: selectedMusic.track.preview_url,
-                music_start_sec: selectedMusic.startSec,
-                music_duration_sec: selectedMusic.durationSec,
-              }
-            : {}),
-        }),
-      });
+      const musicPayload =
+        canUseMusic && selectedMusic
+          ? {
+              music_track_id: selectedMusic.track.track_id,
+              music_title: selectedMusic.track.title,
+              music_artist: selectedMusic.track.artist,
+              music_artwork_url: selectedMusic.track.artwork_url || null,
+              music_preview_url: selectedMusic.track.preview_url,
+              music_start_sec: selectedMusic.startSec,
+              music_duration_sec: selectedMusic.durationSec,
+            }
+          : {};
+
+      if (composeMode === 'text') {
+        await api<Story>('/stories', {
+          method: 'POST',
+          body: JSON.stringify({
+            story_type: 'text',
+            caption: caption.trim(),
+            bg_gradient: bgGradient,
+            caption_color: captionColor,
+            ...musicPayload,
+          }),
+        });
+      } else if (file) {
+        const formData = new FormData();
+        formData.append('file', file);
+        const uploaded = await api<Media>('/media', { method: 'POST', body: formData });
+        const hasCaption = Boolean(caption.trim());
+        await api<Story>('/stories', {
+          method: 'POST',
+          body: JSON.stringify({
+            story_type: 'media',
+            media_url: uploaded.url,
+            mime_type: uploaded.mime_type,
+            caption: hasCaption ? caption.trim() : null,
+            caption_color: hasCaption ? captionColor : null,
+            caption_bg: hasCaption ? captionBg : null,
+            caption_y: hasCaption ? captionY : null,
+            filter_css: filterCss !== 'none' ? filterCss : null,
+            ...musicPayload,
+          }),
+        });
+      }
       await loadStories();
       setComposeOpen(false);
       resetComposeState();
@@ -193,6 +239,20 @@ export function StoryBar() {
     );
   }, []);
 
+  const handleStoryLikeChanged = useCallback((storyId: string, liked: boolean, likesCount: number) => {
+    setGroups((current) =>
+      current.map((group) => {
+        if (!group.stories.some((s) => s.id === storyId)) return group;
+        return {
+          ...group,
+          stories: group.stories.map((s) =>
+            s.id === storyId ? { ...s, liked, likes_count: likesCount } : s,
+          ),
+        };
+      }),
+    );
+  }, []);
+
   const handleStoryDeleted = useCallback((storyId: string) => {
     setGroups((current) =>
       current
@@ -212,6 +272,7 @@ export function StoryBar() {
   if (!user) return null;
 
   const filterClass = filterCss !== 'none' ? `story-filter-${filterCss}` : '';
+  const canPublish = composeMode === 'text' ? Boolean(caption.trim()) : Boolean(file);
 
   return (
     <>
@@ -223,7 +284,7 @@ export function StoryBar() {
               className="story-tile-btn"
               onClick={() => {
                 if (ownGroup && ownGroupIndex >= 0) setViewerIndex(ownGroupIndex);
-                else fileInputRef.current?.click();
+                else openComposer('media');
               }}
               aria-label={ownGroup ? 'Xem tin của bạn' : 'Đăng tin của bạn'}
             >
@@ -234,7 +295,7 @@ export function StoryBar() {
             <button
               type="button"
               className="story-add-badge"
-              onClick={() => fileInputRef.current?.click()}
+              onClick={() => openComposer('media')}
               aria-label="Thêm tin mới"
               title="Đăng tin mới"
             >
@@ -270,46 +331,114 @@ export function StoryBar() {
         />
       </div>
 
-      {composeOpen && file && (
+      {composeOpen && (
         <Dialog title="Đăng tin 24 giờ" onClose={closeCompose} busy={busy}>
           <div className="story-compose">
-            <div className="story-compose-toolbar">
+            <div className="story-mode-tabs" role="tablist" aria-label="Loại tin">
               <button
                 type="button"
-                className={`story-tool-btn ${selectedMusic ? 'active' : ''}`}
-                onClick={() => setMusicOpen(true)}
-                disabled={busy}
+                role="tab"
+                aria-selected={composeMode === 'media'}
+                className={composeMode === 'media' ? 'active' : ''}
+                onClick={() => {
+                  setComposeMode('media');
+                  setError('');
+                }}
               >
-                <Music2 size={15} />
-                <span>{selectedMusic ? 'Đổi nhạc' : 'Nhạc'}</span>
+                <ImagePlus size={15} /> Ảnh / Video
               </button>
               <button
                 type="button"
-                className={`story-tool-btn ${showStyleTools ? 'active' : ''}`}
+                role="tab"
+                aria-selected={composeMode === 'text'}
+                className={composeMode === 'text' ? 'active' : ''}
                 onClick={() => {
-                  setShowStyleTools((v) => !v);
+                  setComposeMode('text');
                   setShowFilters(false);
+                  setError('');
                 }}
-                disabled={busy}
               >
-                <Type size={15} />
-                <span>Kiểu chữ</span>
-              </button>
-              <button
-                type="button"
-                className={`story-tool-btn ${showFilters || filterCss !== 'none' ? 'active' : ''}`}
-                onClick={() => {
-                  setShowFilters((v) => !v);
-                  setShowStyleTools(false);
-                }}
-                disabled={busy}
-              >
-                <Sparkles size={15} />
-                <span>Bộ lọc</span>
+                <Type size={15} /> Tin bài viết (Chữ)
               </button>
             </div>
 
-            {showStyleTools && (
+            <div className="story-compose-toolbar">
+              {canUseMusic ? (
+                <button
+                  type="button"
+                  className={`story-tool-btn ${selectedMusic ? 'active' : ''}`}
+                  onClick={() => setMusicOpen(true)}
+                  disabled={busy}
+                >
+                  <Music2 size={15} />
+                  <span>{selectedMusic ? 'Đổi nhạc' : 'Nhạc (7/10/15s)'}</span>
+                </button>
+              ) : isVideoFile ? (
+                <span className="story-music-disabled-note">Nhạc nền chỉ áp dụng cho tin ảnh &amp; tin chữ</span>
+              ) : null}
+
+              {(composeMode === 'text' || file) && (
+                <button
+                  type="button"
+                  className={`story-tool-btn ${showStyleTools ? 'active' : ''}`}
+                  onClick={() => {
+                    setShowStyleTools((v) => !v);
+                    setShowFilters(false);
+                  }}
+                  disabled={busy}
+                >
+                  <Palette size={15} />
+                  <span>{composeMode === 'text' ? 'Màu nền' : 'Kiểu chữ'}</span>
+                </button>
+              )}
+
+              {composeMode === 'media' && file && (
+                <button
+                  type="button"
+                  className={`story-tool-btn ${showFilters || filterCss !== 'none' ? 'active' : ''}`}
+                  onClick={() => {
+                    setShowFilters((v) => !v);
+                    setShowStyleTools(false);
+                  }}
+                  disabled={busy}
+                >
+                  <Sparkles size={15} />
+                  <span>Bộ lọc</span>
+                </button>
+              )}
+            </div>
+
+            {showStyleTools && composeMode === 'text' && (
+              <div className="story-style-panel">
+                <div className="story-style-row">
+                  {STORY_GRADIENTS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      className={`story-gradient-dot story-bg-${opt.id} ${bgGradient === opt.id ? 'active' : ''}`}
+                      onClick={() => setBgGradient(opt.id)}
+                      title={opt.label}
+                      aria-label={opt.label}
+                    />
+                  ))}
+                </div>
+                <div className="story-style-row">
+                  <Palette size={14} />
+                  {COLOR_OPTIONS.map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      className={`story-color-dot ${captionColor === hex ? 'active' : ''}`}
+                      style={{ backgroundColor: hex }}
+                      onClick={() => setCaptionColor(hex)}
+                      aria-label={`Màu chữ ${hex}`}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {showStyleTools && composeMode === 'media' && (
               <div className="story-style-panel">
                 <div className="story-style-row">
                   <Palette size={14} />
@@ -339,7 +468,7 @@ export function StoryBar() {
               </div>
             )}
 
-            {showFilters && (
+            {showFilters && composeMode === 'media' && file && (
               <div className="story-filter-strip">
                 {FILTER_OPTIONS.map((opt) => (
                   <button
@@ -354,77 +483,122 @@ export function StoryBar() {
               </div>
             )}
 
-            <div className="story-compose-stage" ref={stageRef}>
-              {file.type.startsWith('video/') ? (
-                <video src={previewUrl} className={filterClass} controls playsInline muted />
-              ) : (
-                <img src={previewUrl} className={filterClass} alt="Xem trước tin" />
-              )}
+            {composeMode === 'media' && !file ? (
+              <button
+                type="button"
+                className="story-upload-dropzone"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <ImagePlus size={34} />
+                <b>Chọn ảnh hoặc video từ thiết bị</b>
+                <small>Ảnh có thể đăng ngay không cần ghi chữ và kèm nhạc 7s / 10s / 15s</small>
+              </button>
+            ) : (
+              <div
+                className={`story-compose-stage ${composeMode === 'text' ? `story-bg-${bgGradient}` : ''}`}
+                ref={stageRef}
+              >
+                {composeMode === 'media' && file ? (
+                  isVideoFile ? (
+                    <video src={previewUrl} className={filterClass} controls playsInline muted />
+                  ) : (
+                    <img src={previewUrl} className={filterClass} alt="Xem trước tin" />
+                  )
+                ) : (
+                  <div className="story-text-stage-body">
+                    <textarea
+                      value={caption}
+                      maxLength={1000}
+                      onChange={(e) => setCaption(e.target.value)}
+                      placeholder="Viết suy nghĩ, cập nhật hoặc bài viết ngắn cho tin 24h..."
+                      style={{ color: captionColor }}
+                      autoFocus
+                    />
+                  </div>
+                )}
 
-              {selectedMusic && (
-                <div className="story-stage-music-pill">
-                  <button
-                    type="button"
-                    className="story-stage-music-main"
-                    onClick={() => setMusicOpen(true)}
-                    title="Chỉnh đoạn nhạc"
-                  >
-                    {selectedMusic.track.artwork_url ? (
-                      <img src={selectedMusic.track.artwork_url} alt={selectedMusic.track.title} />
-                    ) : (
-                      <Music2 size={14} />
-                    )}
-                    <span>
-                      <b>{selectedMusic.track.title}</b>
-                      <small>{selectedMusic.track.artist} · {selectedMusic.startSec}s–{selectedMusic.startSec + selectedMusic.durationSec}s</small>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="story-stage-music-remove"
-                    onClick={() => setSelectedMusic(null)}
-                    aria-label="Xóa nhạc"
-                  >
-                    <X size={13} />
-                  </button>
-                </div>
-              )}
+                {canUseMusic && selectedMusic && (
+                  <div className="story-stage-music-pill">
+                    <button
+                      type="button"
+                      className="story-stage-music-main"
+                      onClick={() => setMusicOpen(true)}
+                      title="Chỉnh đoạn nhạc"
+                    >
+                      {selectedMusic.track.artwork_url ? (
+                        <img src={selectedMusic.track.artwork_url} alt={selectedMusic.track.title} />
+                      ) : (
+                        <Music2 size={14} />
+                      )}
+                      <span>
+                        <b>{selectedMusic.track.title}</b>
+                        <small>{selectedMusic.track.artist} · {selectedMusic.startSec}s–{selectedMusic.startSec + selectedMusic.durationSec}s</small>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="story-stage-music-remove"
+                      onClick={() => setSelectedMusic(null)}
+                      aria-label="Xóa nhạc"
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                )}
 
-              {caption.trim() && (
-                <div
-                  className={`story-caption-sticker bg-${captionBg} draggable`}
-                  style={{ top: `${captionY}%`, color: captionColor }}
-                  onPointerDown={handleCaptionPointerDown}
-                  onPointerMove={handleCaptionPointerMove}
-                  onPointerUp={handleCaptionPointerUp}
-                  onPointerCancel={handleCaptionPointerUp}
-                  title="Kéo lên/xuống để đổi vị trí chữ"
+                {composeMode === 'media' && caption.trim() && (
+                  <div
+                    className={`story-caption-sticker bg-${captionBg} draggable`}
+                    style={{ top: `${captionY}%`, color: captionColor }}
+                    onPointerDown={handleCaptionPointerDown}
+                    onPointerMove={handleCaptionPointerMove}
+                    onPointerUp={handleCaptionPointerUp}
+                    onPointerCancel={handleCaptionPointerUp}
+                    title="Kéo lên/xuống để đổi vị trí chữ"
+                  >
+                    {caption}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {composeMode === 'media' && file && (
+              <div className="story-media-extra-row">
+                <input
+                  type="text"
+                  maxLength={300}
+                  value={caption}
+                  onChange={(event) => setCaption(event.target.value)}
+                  placeholder="Chú thích cho tin (không bắt buộc)..."
+                  disabled={busy}
+                />
+                <button
+                  type="button"
+                  className="secondary-btn story-repick-btn"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={busy}
                 >
-                  {caption}
-                </div>
-              )}
-            </div>
+                  Đổi tệp
+                </button>
+              </div>
+            )}
 
-            <input
-              type="text"
-              maxLength={300}
-              value={caption}
-              onChange={(event) => setCaption(event.target.value)}
-              placeholder="Thêm chú thích (kéo chữ trực tiếp trên ảnh để đổi vị trí)..."
-              disabled={busy}
-            />
+            {composeMode === 'text' && (
+              <small className="story-text-counter">{caption.length}/1000 ký tự</small>
+            )}
+
             {error && <p className="form-error">{error}</p>}
             <div className="story-compose-actions">
               <button type="button" className="secondary-btn" onClick={closeCompose} disabled={busy}>
                 Hủy
               </button>
-              <button type="button" className="primary-btn" onClick={publishStory} disabled={busy}>
+              <button type="button" className="primary-btn" onClick={publishStory} disabled={busy || !canPublish}>
                 {busy ? 'Đang đăng...' : 'Chia sẻ lên tin'}
               </button>
             </div>
           </div>
 
-          {musicOpen && (
+          {musicOpen && canUseMusic && (
             <StoryMusicPicker
               initial={selectedMusic}
               onConfirm={(selection) => {
@@ -444,6 +618,7 @@ export function StoryBar() {
           initialGroupIndex={viewerIndex}
           onClose={() => setViewerIndex(null)}
           onViewed={handleStoryViewed}
+          onLikeChanged={handleStoryLikeChanged}
           onDeleted={handleStoryDeleted}
         />
       )}

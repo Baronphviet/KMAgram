@@ -380,28 +380,55 @@ class MusicTrackOut(BaseModel):
 
 
 class StoryCreate(BaseModel):
-    media_url: str = Field(min_length=1, max_length=500)
-    mime_type: str = Field(min_length=3, max_length=100)
-    caption: str | None = Field(default=None, max_length=300)
+    story_type: Literal["media", "text", "post"] = "media"
+    media_url: str | None = Field(default=None, max_length=500)
+    mime_type: str | None = Field(default=None, max_length=100)
+    caption: str | None = Field(default=None, max_length=1000)
+    bg_gradient: Literal["sunset", "ocean", "aurora", "midnight", "rose", "emerald"] | None = None
+    shared_post_id: uuid.UUID | None = None
     music_track_id: str | None = Field(default=None, max_length=64)
     music_title: str | None = Field(default=None, max_length=160)
     music_artist: str | None = Field(default=None, max_length=160)
     music_artwork_url: str | None = Field(default=None, max_length=500)
     music_preview_url: str | None = Field(default=None, max_length=500)
-    music_start_sec: int = Field(default=0, ge=0, le=25)
-    music_duration_sec: int = Field(default=15, ge=5, le=30)
+    music_start_sec: int = Field(default=0, ge=0, le=23)
+    music_duration_sec: Literal[7, 10, 15] = 15
     caption_color: str | None = Field(default=None, max_length=24)
     caption_bg: Literal["none", "dark", "light", "gradient"] | None = None
     caption_y: int | None = Field(default=None, ge=12, le=88)
     filter_css: Literal["none", "warm", "cool", "mono", "vintage", "vivid"] | None = None
 
+    @model_validator(mode="after")
+    def validate_story_payload(self):
+        has_media = bool(self.media_url and self.media_url.strip())
+        has_mime = bool(self.mime_type and self.mime_type.strip())
+        if self.story_type == "media":
+            if not has_media or not has_mime:
+                raise ValueError("Tin ảnh/video cần có tệp phương tiện hợp lệ.")
+        elif self.story_type == "text":
+            if not self.caption or not self.caption.strip():
+                raise ValueError("Tin bài viết cần có nội dung chữ.")
+        elif self.story_type == "post":
+            if not self.shared_post_id:
+                raise ValueError("Cần chọn bài viết để chia sẻ lên tin.")
+        if self.music_preview_url and self.music_preview_url.strip():
+            if self.story_type == "media" and (self.mime_type or "").strip().startswith("video/"):
+                raise ValueError("Nhạc nền chỉ áp dụng cho tin ảnh hoặc tin bài viết, không áp dụng cho video.")
+            if self.music_start_sec + self.music_duration_sec > 30:
+                self.music_start_sec = max(0, 30 - self.music_duration_sec)
+        return self
+
 
 class StoryOut(ORMModel):
     id: uuid.UUID
     author: UserSummary
-    media_url: str
-    mime_type: str
+    story_type: str = "media"
+    media_url: str | None = None
+    mime_type: str | None = None
     caption: str | None = None
+    bg_gradient: str | None = None
+    shared_post_id: uuid.UUID | None = None
+    shared_post: "SharedPostPreview | None" = None
     music_track_id: str | None = None
     music_title: str | None = None
     music_artist: str | None = None
@@ -417,6 +444,14 @@ class StoryOut(ORMModel):
     created_at: datetime
     views_count: int = 0
     viewed: bool = False
+    likes_count: int = 0
+    liked: bool = False
+
+
+class StoryLikeOut(BaseModel):
+    story_id: uuid.UUID
+    likes_count: int
+    liked: bool
 
 
 class StoryGroupOut(BaseModel):
@@ -429,6 +464,7 @@ class StoryGroupOut(BaseModel):
 class StoryViewerOut(BaseModel):
     viewer: UserSummary
     viewed_at: datetime
+    liked: bool = False
 
 
 class DirectMessageCreate(BaseModel):

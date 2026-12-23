@@ -320,3 +320,110 @@ def test_post_9999_words_limit_and_dm_preview_truncation(client):
     conv_id = share.json()["conversations"][0]["id"]
     msgs = client.get(f"/api/v1/messages/conversations/{conv_id}/messages", headers=bob_headers).json()
     assert len(msgs[0]["shared_post"]["content"]) <= 300
+
+
+def test_story_v110_fixes_text_post_like_duration_and_video_rule(client):
+    alice_data, alice_headers = register_user(client, "story.a@example.com", "story.alice", "Story Alice")
+    bob_data, bob_headers = register_user(client, "story.b@example.com", "story.bob", "Story Bob")
+    preview = "https://audio-ssl.itunes.apple.com/itunes-assets/sample.m4a"
+
+    # 1. Image story without caption + music 7s succeeds
+    img_story = client.post(
+        "/api/v1/stories",
+        headers=alice_headers,
+        json={
+            "story_type": "media",
+            "media_url": "/uploads/pic.webp",
+            "mime_type": "image/webp",
+            "caption": None,
+            "filter_css": "vintage",
+            "music_track_id": "101",
+            "music_title": "Test Song",
+            "music_artist": "Artist",
+            "music_preview_url": preview,
+            "music_start_sec": 12,
+            "music_duration_sec": 7,
+        },
+    )
+    assert img_story.status_code == 201, img_story.text
+    assert img_story.json()["caption"] is None
+    assert img_story.json()["music_duration_sec"] == 7
+    assert img_story.json()["music_start_sec"] == 12
+    assert img_story.json()["filter_css"] == "vintage"
+
+    # 2. Invalid music duration (e.g. 20s) rejected
+    bad_dur = client.post(
+        "/api/v1/stories",
+        headers=alice_headers,
+        json={
+            "story_type": "media",
+            "media_url": "/uploads/pic.webp",
+            "mime_type": "image/webp",
+            "music_preview_url": preview,
+            "music_duration_sec": 20,
+        },
+    )
+    assert bad_dur.status_code == 422
+
+    # 3. Video story with music rejected (422)
+    vid_music = client.post(
+        "/api/v1/stories",
+        headers=alice_headers,
+        json={
+            "story_type": "media",
+            "media_url": "/uploads/clip.mp4",
+            "mime_type": "video/mp4",
+            "music_preview_url": preview,
+            "music_duration_sec": 10,
+        },
+    )
+    assert vid_music.status_code == 422
+
+    # 4. Text-only story (bài viết) with gradient + music 10s succeeds
+    txt_story = client.post(
+        "/api/v1/stories",
+        headers=alice_headers,
+        json={
+            "story_type": "text",
+            "caption": "Hôm nay trời đẹp quá!",
+            "bg_gradient": "aurora",
+            "caption_color": "#ffffff",
+            "music_preview_url": preview,
+            "music_duration_sec": 10,
+            "music_start_sec": 8,
+        },
+    )
+    assert txt_story.status_code == 201, txt_story.text
+    assert txt_story.json()["story_type"] == "text"
+    assert txt_story.json()["bg_gradient"] == "aurora"
+
+    # 5. Share existing post to story
+    post = client.post("/api/v1/posts", headers=alice_headers, json={"content": "Bài viết gốc"}).json()
+    post_story = client.post(
+        "/api/v1/stories",
+        headers=bob_headers,
+        json={
+            "story_type": "post",
+            "shared_post_id": post["id"],
+            "bg_gradient": "ocean",
+            "caption": "Đáng đọc!",
+        },
+    )
+    assert post_story.status_code == 201, post_story.text
+    assert post_story.json()["shared_post"]["id"] == post["id"]
+
+    # 6. Story view + Heart (like / unlike) + viewers drawer shows liked=True
+    sid = img_story.json()["id"]
+    assert client.post(f"/api/v1/stories/{sid}/view", headers=bob_headers).status_code == 200
+    like_res = client.post(f"/api/v1/stories/{sid}/like", headers=bob_headers)
+    assert like_res.status_code == 200
+    assert like_res.json() == {"story_id": sid, "likes_count": 1, "liked": True}
+
+    viewers = client.get(f"/api/v1/stories/{sid}/viewers", headers=alice_headers).json()
+    assert len(viewers) == 1
+    assert viewers[0]["viewer"]["id"] == bob_data["user"]["id"]
+    assert viewers[0]["liked"] is True
+
+    unlike_res = client.delete(f"/api/v1/stories/{sid}/like", headers=bob_headers)
+    assert unlike_res.status_code == 200
+    assert unlike_res.json() == {"story_id": sid, "likes_count": 0, "liked": False}

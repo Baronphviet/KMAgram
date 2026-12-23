@@ -1,12 +1,15 @@
-import { Check, Copy, ExternalLink, LoaderCircle, Search, Send, Share2, X } from 'lucide-react';
+import { Check, Copy, ExternalLink, LoaderCircle, Music2, Search, Send, Share2, Sparkles, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../App';
-import type { Conversation, Page, Post, User, UserSummary } from '../types';
+import type { Conversation, Page, Post, Story, StoryGradient, User, UserSummary } from '../types';
 import { copyTextSafely, getPublicPostUrl, openExternalLink } from '../utils/urls';
 import { Avatar } from './Avatar';
 import { Dialog } from './Dialog';
+import { STORY_GRADIENTS } from './StoryBar';
+import { StoryMusicPicker } from './StoryMusicPicker';
+import type { SelectedStoryMusic } from './StoryMusicPicker';
 import { UserBadges } from './UserBadges';
 
 type Props = {
@@ -26,6 +29,14 @@ export function SharePostDialog({ post, onClose }: Props) {
   const [sentConvId, setSentConvId] = useState<string | null>(null);
   const [sentCount, setSentCount] = useState(0);
   const [copied, setCopied] = useState(false);
+  const [storyOpen, setStoryOpen] = useState(false);
+  const [storyGradient, setStoryGradient] = useState<StoryGradient>('sunset');
+  const [storyNote, setStoryNote] = useState('');
+  const [storyMusic, setStoryMusic] = useState<SelectedStoryMusic | null>(null);
+  const [storyMusicPicker, setStoryMusicPicker] = useState(false);
+  const [storyBusy, setStoryBusy] = useState(false);
+  const [storyError, setStoryError] = useState('');
+  const [storyShared, setStoryShared] = useState(false);
 
   const shareUrl = getPublicPostUrl(post.id);
   const shareText = post.content
@@ -134,9 +145,104 @@ export function SharePostDialog({ post, onClose }: Props) {
     }
   };
 
+  const handleShareToStory = async () => {
+    if (storyBusy) return;
+    setStoryBusy(true);
+    setStoryError('');
+    try {
+      await api<Story>('/stories', {
+        method: 'POST',
+        body: JSON.stringify({
+          story_type: 'post',
+          shared_post_id: post.id,
+          bg_gradient: storyGradient,
+          caption: storyNote.trim() || null,
+          ...(storyMusic
+            ? {
+                music_track_id: storyMusic.track.track_id,
+                music_title: storyMusic.track.title,
+                music_artist: storyMusic.track.artist,
+                music_artwork_url: storyMusic.track.artwork_url || null,
+                music_preview_url: storyMusic.track.preview_url,
+                music_start_sec: storyMusic.startSec,
+                music_duration_sec: storyMusic.durationSec,
+              }
+            : {}),
+        }),
+      });
+      setStoryShared(true);
+      setStoryOpen(false);
+      window.dispatchEvent(new Event('kma:story-created'));
+    } catch (reason) {
+      setStoryError((reason as Error).message);
+    } finally {
+      setStoryBusy(false);
+    }
+  };
+
   return (
-    <Dialog title="Chia sẻ bài viết" onClose={onClose} busy={sending}>
+    <Dialog title="Chia sẻ bài viết" onClose={onClose} busy={sending || storyBusy}>
       <div className="share-dialog">
+        <section className="share-section">
+          <div className="share-section-head">
+            <p className="eyebrow">0. ĐĂNG LÊN TIN 24 GIỜ</p>
+            <h3>Chia sẻ bài viết thành Tin</h3>
+          </div>
+          {storyShared ? (
+            <div className="share-sent-banner" role="status">
+              <span>Đã đăng bài viết lên Tin 24 giờ của bạn!</span>
+            </div>
+          ) : !storyOpen ? (
+            <button
+              type="button"
+              className="secondary-btn share-send-btn"
+              onClick={() => setStoryOpen(true)}
+            >
+              <Sparkles size={16} /> Đăng bài viết này lên Tin 24h
+            </button>
+          ) : (
+            <div className="share-story-box">
+              <div className="story-style-row">
+                {STORY_GRADIENTS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className={`story-gradient-dot story-bg-${opt.id} ${storyGradient === opt.id ? 'active' : ''}`}
+                    onClick={() => setStoryGradient(opt.id)}
+                    title={opt.label}
+                    aria-label={opt.label}
+                  />
+                ))}
+                <button
+                  type="button"
+                  className={`story-tool-btn ${storyMusic ? 'active' : ''}`}
+                  onClick={() => setStoryMusicPicker(true)}
+                >
+                  <Music2 size={14} />
+                  <span>{storyMusic ? `${storyMusic.track.title} (${storyMusic.durationSec}s)` : 'Thêm nhạc'}</span>
+                </button>
+              </div>
+              <input
+                type="text"
+                maxLength={200}
+                value={storyNote}
+                onChange={(e) => setStoryNote(e.target.value)}
+                placeholder="Ghi chú thêm trên tin (không bắt buộc)..."
+              />
+              {storyError && <p className="form-error">{storyError}</p>}
+              <div className="story-compose-actions">
+                <button type="button" className="secondary-btn" onClick={() => setStoryOpen(false)} disabled={storyBusy}>
+                  Hủy
+                </button>
+                <button type="button" className="primary-btn" onClick={handleShareToStory} disabled={storyBusy}>
+                  {storyBusy ? <LoaderCircle className="spin" size={15} /> : <Sparkles size={15} />}
+                  Chia sẻ lên Tin
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+
         <section className="share-section">
           <div className="share-section-head">
             <p className="eyebrow">1. TRONG HỆ SINH THÁI KMAGRAM</p>
@@ -284,6 +390,17 @@ export function SharePostDialog({ post, onClose }: Props) {
           </div>
         </section>
       </div>
+      {storyMusicPicker && (
+        <StoryMusicPicker
+          initial={storyMusic}
+          onConfirm={(sel) => {
+            setStoryMusic(sel);
+            setStoryMusicPicker(false);
+          }}
+          onRemove={() => setStoryMusic(null)}
+          onClose={() => setStoryMusicPicker(false)}
+        />
+      )}
     </Dialog>
   );
 }

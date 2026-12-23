@@ -76,15 +76,21 @@ export type MusicTrack = {
   duration_sec: number;
 };
 
+export type StoryType = 'media' | 'text' | 'post';
+export type StoryGradient = 'sunset' | 'ocean' | 'aurora' | 'midnight' | 'rose' | 'emerald';
 export type StoryCaptionBg = 'none' | 'dark' | 'light' | 'gradient';
 export type StoryFilter = 'none' | 'warm' | 'cool' | 'mono' | 'vintage' | 'vivid';
 
 export type Story = {
   id: string;
   author: UserSummary;
-  media_url: string;
-  mime_type: string;
+  story_type?: StoryType | string;
+  media_url?: string | null;
+  mime_type?: string | null;
   caption?: string | null;
+  bg_gradient?: StoryGradient | string | null;
+  shared_post_id?: string | null;
+  shared_post?: SharedPostPreview | null;
   music_track_id?: string | null;
   music_title?: string | null;
   music_artist?: string | null;
@@ -100,6 +106,8 @@ export type Story = {
   created_at: string;
   views_count: number;
   viewed: boolean;
+  likes_count?: number;
+  liked?: boolean;
 };
 
 export type StoryGroup = {
@@ -112,6 +120,7 @@ export type StoryGroup = {
 export type StoryViewer = {
   viewer: UserSummary;
   viewed_at: string;
+  liked?: boolean;
 };
 
 export type SharedPostPreview = {
