@@ -5,9 +5,15 @@ import { PostCard } from '../components/PostCard';
 import { Empty, ErrorState, Loading } from '../components/States';
 import { Link } from 'react-router-dom';
 import { Avatar } from '../components/Avatar';
+import { readStoredSidebarWidth, ResizeHandle } from '../components/ResizeHandle';
 import { StoryBar } from '../components/StoryBar';
 import { UserBadges } from '../components/UserBadges';
 import { useAuth } from '../App';
+
+const SUGGESTIONS_STORAGE_KEY = 'kmagram_suggestions_width';
+const SUGGESTIONS_DEFAULT = 287;
+const SUGGESTIONS_MIN = 220;
+const SUGGESTIONS_MAX = 420;
 
 export function FeedPage({ mode }: { mode: 'home' | 'following' | 'saved' | 'all' }) {
   const [posts, setPosts] = useState<Post[]>([]);
@@ -15,6 +21,9 @@ export function FeedPage({ mode }: { mode: 'home' | 'following' | 'saved' | 'all
   const [error, setError] = useState('');
   const [total, setTotal] = useState(0);
   const [moreBusy, setMoreBusy] = useState(false);
+  const [suggestionsWidth, setSuggestionsWidth] = useState(() =>
+    readStoredSidebarWidth(SUGGESTIONS_STORAGE_KEY, SUGGESTIONS_DEFAULT, SUGGESTIONS_MIN, SUGGESTIONS_MAX),
+  );
   const { user } = useAuth();
   const load = useCallback(async () => {
     setLoading(true); setError('');
@@ -63,7 +72,10 @@ export function FeedPage({ mode }: { mode: 'home' | 'following' | 'saved' | 'all
   }, [mode]);
 
   const suggested = Array.from(new Map(posts.filter((post) => post.author.id !== user?.id).map((post) => [post.author.id, post.author])).values()).slice(0, 5);
-  return <div className="feed-layout">
+  return <div
+    className="feed-layout"
+    style={{ '--suggestions-width': `${suggestionsWidth}px` } as React.CSSProperties}
+  >
     <section className="feed-main">
       <div className="page-header feed-header">
         <div className="feed-tabs"><Link className={mode === 'home' ? 'active' : ''} to="/">Dành cho bạn</Link><Link className={mode === 'following' ? 'active' : ''} to="/following">Đang theo dõi</Link><Link className={mode === 'all' ? 'active' : ''} to="/posts">Tất cả bài viết</Link></div>
@@ -75,6 +87,16 @@ export function FeedPage({ mode }: { mode: 'home' | 'following' | 'saved' | 'all
       {!loading && posts.length < total && !error && <button className="secondary-btn load-more" disabled={moreBusy} onClick={loadMore}>{moreBusy ? 'Đang tải...' : 'Xem thêm'}</button>}
     </section>
     {mode !== 'saved' && <aside className="suggestions">
+      <ResizeHandle
+        value={suggestionsWidth}
+        min={SUGGESTIONS_MIN}
+        max={SUGGESTIONS_MAX}
+        defaultValue={SUGGESTIONS_DEFAULT}
+        direction="left"
+        storageKey={SUGGESTIONS_STORAGE_KEY}
+        label="Kéo để chỉnh độ rộng cột gợi ý"
+        onChange={setSuggestionsWidth}
+      />
       {user && <Link className="current-account" to={`/${user.username}`}><Avatar user={user} size={44} /><span><b>{user.username}<UserBadges user={user} compact /></b><small>{user.display_name}</small></span><em>Trang cá nhân</em></Link>}
       <div className="suggestions-title"><b>Gợi ý cho bạn</b><Link to="/search">Xem tất cả</Link></div>
       {suggested.map((person) => <Link className="suggestion-row" to={`/${person.username}`} key={person.id}><Avatar user={person} size={36} /><span><b>{person.username}<UserBadges user={person} compact /></b><small>{person.followers_count != null ? `${person.followers_count} người theo dõi` : person.display_name}</small></span><em>Xem</em></Link>)}

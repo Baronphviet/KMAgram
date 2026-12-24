@@ -352,8 +352,8 @@
 /* Feed & Suggestions */
 .feed-layout {
   display: grid;
-  grid-template-columns: 630px 287px;
-  gap: 72px;
+  grid-template-columns: minmax(0, 630px) var(--suggestions-width, 287px);
+  gap: 48px;
   align-items: start;
   padding-top: 20px;
 }
@@ -3162,21 +3162,24 @@
 /* Direct Messages Split Shell */
 .messages-shell {
   display: grid;
-  grid-template-columns: 340px 1fr;
+  grid-template-columns: var(--dm-sidebar-width, 340px) minmax(0, 1fr);
   height: 100dvh;
   border-inline: 1px solid var(--line);
   background: var(--bg);
 }
 
 .messages-list-pane {
+  position: relative;
   border-right: 1px solid var(--line);
   display: flex;
   flex-direction: column;
   min-height: 0;
+  min-width: 0;
 }
 
 .messages-pane-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -3482,6 +3485,10 @@
   }
 
   .messages-shell:not(.has-active) .messages-thread-pane {
+    display: none;
+  }
+
+  .messages-shell .sidebar-resize-handle {
     display: none;
   }
 
@@ -5065,11 +5072,13 @@
 }
 
 .message-react-bar.align-left {
-  left: 0;
+  left: auto;
+  right: 0;
 }
 
 .message-react-bar.align-right {
-  right: 0;
+  right: auto;
+  left: 0;
 }
 
 .message-react-quick,

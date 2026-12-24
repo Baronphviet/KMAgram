@@ -4,8 +4,14 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../App';
 import type { Post } from '../types';
 import { Composer } from './Composer';
+import { readStoredSidebarWidth, ResizeHandle } from './ResizeHandle';
 import { api, getWsUrl } from '../api';
 import { playMessageSound, playNotificationSound } from '../utils/sound';
+
+const SIDEBAR_STORAGE_KEY = 'kmagram_sidebar_width';
+const SIDEBAR_DEFAULT = 244;
+const SIDEBAR_MIN = 180;
+const SIDEBAR_MAX = 380;
 
 const nav = [
   ['/', Home, 'Trang chủ'], ['/shorts', Clapperboard, 'Shorts'], ['/search', Search, 'Khám phá'], ['/messages', MessageCircle, 'Tin nhắn'], ['/activity', Heart, 'Thông báo'],
@@ -19,6 +25,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [createKind, setCreateKind] = useState<'post' | 'short'>('post');
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [unreadMessages, setUnreadMessages] = useState(0);
+  const [sidebarWidth, setSidebarWidth] = useState(() =>
+    readStoredSidebarWidth(SIDEBAR_STORAGE_KEY, SIDEBAR_DEFAULT, SIDEBAR_MIN, SIDEBAR_MAX),
+  );
+  useEffect(() => {
+    document.documentElement.style.setProperty('--sidebar-width', `${sidebarWidth}px`);
+  }, [sidebarWidth]);
   useEffect(() => {
     let active = true;
     const refreshNotifs = () => api<{ unread_count: number }>('/notifications?limit=1').then((result) => {
@@ -225,6 +237,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {user?.role === 'admin' && <NavLink to="/moderation" className="nav-item"><Shield /><span>Quản trị</span></NavLink>}
           <button className="nav-item logout" onClick={logout}><LogOut /><span>Đăng xuất</span></button>
         </div>
+        <ResizeHandle
+          value={sidebarWidth}
+          min={SIDEBAR_MIN}
+          max={SIDEBAR_MAX}
+          defaultValue={SIDEBAR_DEFAULT}
+          direction="right"
+          storageKey={SIDEBAR_STORAGE_KEY}
+          label="Kéo để chỉnh độ rộng thanh điều hướng"
+          onChange={setSidebarWidth}
+        />
       </nav>
       <main className={`main-column ${feedRoute ? 'feed-route' : ''} ${messagesRoute ? 'messages-route' : ''}`} key={messagesRoute ? 'messages' : location.pathname}>{children}</main>
       <nav className="bottom-nav">

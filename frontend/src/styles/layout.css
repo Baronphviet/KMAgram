@@ -34,7 +34,7 @@
   position: fixed;
   inset: 0 auto 0 0;
   z-index: 20;
-  width: 244px;
+  width: var(--sidebar-width, 244px);
   padding: 28px 12px 20px;
   display: flex;
   flex-direction: column;
@@ -137,28 +137,75 @@
 }
 
 .main-column {
-  width: min(calc(100% - 244px), 680px);
+  width: min(calc(100% - var(--sidebar-width, 244px)), 680px);
   min-height: 100dvh;
-  margin-left: max(244px, calc((100vw - 680px + 244px) / 2));
+  margin-left: max(var(--sidebar-width, 244px), calc((100vw - 680px + var(--sidebar-width, 244px)) / 2));
   padding-bottom: 72px;
   animation: fade-in 0.25s var(--ease);
 }
 
 .main-column.feed-route {
-  width: min(calc(100% - 244px), 1000px);
-  margin-left: max(244px, calc((100vw - 1000px + 244px) / 2));
+  width: min(calc(100% - var(--sidebar-width, 244px)), 1040px);
+  margin-left: max(var(--sidebar-width, 244px), calc((100vw - 1040px + var(--sidebar-width, 244px)) / 2));
 }
 
 .main-column:has(.profile-head) {
-  width: min(calc(100% - 244px), 935px);
-  margin-left: max(244px, calc((100vw - 935px + 244px) / 2));
+  width: min(calc(100% - var(--sidebar-width, 244px)), 935px);
+  margin-left: max(var(--sidebar-width, 244px), calc((100vw - 935px + var(--sidebar-width, 244px)) / 2));
 }
 
 .main-column.messages-route {
-  width: calc(100% - 244px);
-  max-width: 1120px;
-  margin-left: max(244px, calc((100vw - 1120px + 244px) / 2));
+  width: calc(100% - var(--sidebar-width, 244px));
+  max-width: none;
+  margin-left: var(--sidebar-width, 244px);
   padding-bottom: 0;
+}
+
+/* Resizable sidebar drag handles */
+.sidebar-resize-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 10px;
+  z-index: 35;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.sidebar-resize-handle.edge-right {
+  right: -5px;
+}
+
+.sidebar-resize-handle.edge-left {
+  left: -14px;
+}
+
+.sidebar-resize-handle::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: transparent;
+  transition: background-color 0.15s ease;
+}
+
+.sidebar-resize-handle:hover::after,
+.sidebar-resize-handle:active::after {
+  background: var(--primary);
+}
+
+body.is-resizing-sidebar {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+body.is-resizing-sidebar * {
+  cursor: col-resize !important;
+  user-select: none !important;
 }
 
 .page-header {
@@ -199,6 +246,10 @@
 
 /* Tablet Icon Rail */
 @media (max-width: 1260px) {
+  .sidebar > .sidebar-resize-handle {
+    display: none;
+  }
+
   .sidebar {
     width: 72px;
     align-items: center;

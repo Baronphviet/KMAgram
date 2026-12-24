@@ -8,6 +8,7 @@ import { Avatar } from '../components/Avatar';
 import { useConfirm } from '../components/ConfirmDialog';
 import { Dialog } from '../components/Dialog';
 import { EmojiPicker } from '../components/EmojiPicker';
+import { readStoredSidebarWidth, ResizeHandle } from '../components/ResizeHandle';
 import { RichText } from '../components/RichText';
 import { Empty, ErrorState, Loading } from '../components/States';
 import { UserBadges } from '../components/UserBadges';
@@ -17,6 +18,10 @@ import { resolveMediaUrl } from '../utils/urls';
 
 const QUICK_REACTIONS = ['❤️', '😂', '😮', '😢', '😡', '👍'];
 const EXTRA_REACTIONS = ['🔥', '👏', '🎉', '💯', '🙏', '😍'];
+const DM_SIDEBAR_STORAGE_KEY = 'kmagram_dm_sidebar_width';
+const DM_SIDEBAR_DEFAULT = 340;
+const DM_SIDEBAR_MIN = 220;
+const DM_SIDEBAR_MAX = 560;
 
 export function MessagesPage() {
   const { conversationId } = useParams();
@@ -42,7 +47,12 @@ export function MessagesPage() {
   const [showExtraReacts, setShowExtraReacts] = useState(false);
   const [actionMenuMsgId, setActionMenuMsgId] = useState<string | null>(null);
   const [popoverPlacement, setPopoverPlacement] = useState<'up' | 'down'>('up');
+  const [popoverAlign, setPopoverAlign] = useState<'align-left' | 'align-right'>('align-left');
+  const [dmSidebarWidth, setDmSidebarWidth] = useState(() =>
+    readStoredSidebarWidth(DM_SIDEBAR_STORAGE_KEY, DM_SIDEBAR_DEFAULT, DM_SIDEBAR_MIN, DM_SIDEBAR_MAX),
+  );
 
+  const shellRef = useRef<HTMLDivElement>(null);
   const threadEndRef = useRef<HTMLDivElement>(null);
   const threadBodyRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -520,16 +530,34 @@ export function MessagesPage() {
     return `@${conv.peer.username}`;
   };
 
-  const computePlacement = (btn: HTMLElement): 'up' | 'down' => {
+  const computePopoverPos = (
+    btn: HTMLElement,
+    mine: boolean,
+    estimatedWidth: number,
+  ): { vertical: 'up' | 'down'; align: 'align-left' | 'align-right' } => {
     const container = threadBodyRef.current;
-    if (!container) return 'up';
+    if (!container) return { vertical: 'up', align: mine ? 'align-left' : 'align-right' };
     const cRect = container.getBoundingClientRect();
     const bRect = btn.getBoundingClientRect();
-    return bRect.top - cRect.top < 120 ? 'down' : 'up';
+    const vertical: 'up' | 'down' = bRect.top - cRect.top < 120 ? 'down' : 'up';
+    // align-left anchors right:0 (opens leftward); align-right anchors left:0 (opens rightward)
+    let align: 'align-left' | 'align-right' = mine ? 'align-left' : 'align-right';
+    const roomLeft = bRect.right - cRect.left;
+    const roomRight = cRect.right - bRect.left;
+    if (align === 'align-left' && roomLeft < estimatedWidth && roomRight > roomLeft) {
+      align = 'align-right';
+    } else if (align === 'align-right' && roomRight < estimatedWidth && roomLeft > roomRight) {
+      align = 'align-left';
+    }
+    return { vertical, align };
   };
 
   return (
-    <div className={`messages-shell ${conversationId ? 'has-active' : ''}`}>
+    <div
+      ref={shellRef}
+      className={`messages-shell ${conversationId ? 'has-active' : ''}`}
+      style={{ '--dm-sidebar-width': `${dmSidebarWidth}px` } as React.CSSProperties}
+    >
       <aside className="messages-list-pane">
         <div className="messages-pane-header">
           <div>
@@ -599,6 +627,19 @@ export function MessagesPage() {
             ))
           )}
         </div>
+        <ResizeHandle
+          value={dmSidebarWidth}
+          min={DM_SIDEBAR_MIN}
+          max={() => {
+            const shellW = shellRef.current?.getBoundingClientRect().width || 1000;
+            return Math.min(DM_SIDEBAR_MAX, Math.max(DM_SIDEBAR_MIN, Math.floor(shellW * 0.6)));
+          }}
+          defaultValue={DM_SIDEBAR_DEFAULT}
+          direction="right"
+          storageKey={DM_SIDEBAR_STORAGE_KEY}
+          label="Kéo để chỉnh độ rộng danh sách tin nhắn"
+          onChange={setDmSidebarWidth}
+        />
       </aside>
 
       <section className="messages-thread-pane">
@@ -755,7 +796,9 @@ export function MessagesPage() {
                                       setReactingMsgId(null);
                                       setShowExtraReacts(false);
                                     } else {
-                                      setPopoverPlacement(computePlacement(event.currentTarget));
+                                      const pos = computePopoverPos(event.currentTarget, mine, 260);
+                                      setPopoverPlacement(pos.vertical);
+                                      setPopoverAlign(pos.align);
                                       setReactingMsgId(msg.id);
                                       setShowExtraReacts(false);
                                     }
@@ -764,7 +807,7 @@ export function MessagesPage() {
                                   <SmilePlus size={16} />
                                 </button>
                                 {pickerOpen && (
-                                  <div className={`message-react-bar ${mine ? 'align-left' : 'align-right'} ${popoverPlacement === 'down' ? 'open-down' : ''}`} role="menu" aria-label="Chọn biểu tượng cảm xúc">
+                                  <div className={`message-react-bar ${popoverAlign} ${popoverPlacement === 'down' ? 'open-down' : ''}`} role="menu" aria-label="Chọn biểu tượng cảm xúc">
                                     <div className="message-react-quick">
                                       {QUICK_REACTIONS.map((emoji) => (
                                         <button
@@ -819,7 +862,9 @@ export function MessagesPage() {
                                   if (menuOpen) {
                                     setActionMenuMsgId(null);
                                   } else {
-                                    setPopoverPlacement(computePlacement(event.currentTarget));
+                                    const pos = computePopoverPos(event.currentTarget, mine, 170);
+                                    setPopoverPlacement(pos.vertical);
+                                    setPopoverAlign(pos.align);
                                     setActionMenuMsgId(msg.id);
                                   }
                                 }}
@@ -827,7 +872,7 @@ export function MessagesPage() {
                                 <MoreHorizontal size={16} />
                               </button>
                               {menuOpen && (
-                                <div className={`message-action-menu ${mine ? 'align-left' : 'align-right'} ${popoverPlacement === 'down' ? 'open-down' : ''}`} role="menu">
+                                <div className={`message-action-menu ${popoverAlign} ${popoverPlacement === 'down' ? 'open-down' : ''}`} role="menu">
                                   {mine && !isUnsent && (
                                     <button type="button" className="danger" onClick={() => unsendMessage(msg)}>
                                       <RotateCcw size={14} /> Thu hồi
